@@ -5,4153 +5,4116 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ## [0.38.0] — 2026-11-09
 
 ### Other
-- Create new addons on current majors ([a684b89](https://github.com/sislelabs/kuso/commit/a684b89636c1990d12e0da351f367d26b9e07b1f))
+- Create new addons on current majors ([ace47d0](https://github.com/sislelabs/kuso/commit/ace47d0332c6de4eb061a91f8c4db08a1e6b14db))
 
 ### 🐛 Bug Fixes
-- Fix RabbitMQ crash-looping after a restart and Meilisearch never starting ([7e188c9](https://github.com/sislelabs/kuso/commit/7e188c9ae7e101ab53f972425bab8e77ffd48b91))
+- Fix RabbitMQ crash-looping after a restart and Meilisearch never starting ([e261877](https://github.com/sislelabs/kuso/commit/e2618770bbc771c32b9f7e570d43ac5ff778156e))
 
 ## [0.37.0] — 2026-11-08
 
 ### Other
-- Pull the sandbox's Docker Hub images through mirror.gcr.io ([89aa324](https://github.com/sislelabs/kuso/commit/89aa324649e4cd1ef57d086667c818e001675388))
-- Upgrade Prometheus to v3.16.0 ([4b3c31d](https://github.com/sislelabs/kuso/commit/4b3c31d980d314a018f750123372c55804e9ff68))
-- Upgrade buildkit to v0.34.2 and the registry to 3.1.2 ([f70521b](https://github.com/sislelabs/kuso/commit/f70521ba96d26bb49cbb0cfdf0c0609304036452))
-- Build new static services with node:22 ([c26b108](https://github.com/sislelabs/kuso/commit/c26b108616af47e5cf706bbb4d183f55be9e3870))
-- Pull S3 addon images from pgsty/minio and pgsty/mc ([49fcd84](https://github.com/sislelabs/kuso/commit/49fcd84cde80305acd9ab7c830fcd2dfbeb33a07))
+- Pull the sandbox's Docker Hub images through mirror.gcr.io ([4247393](https://github.com/sislelabs/kuso/commit/4247393206398ea50edd8ccdcaf53707105b0c54))
+- Upgrade Prometheus to v3.16.0 ([817278a](https://github.com/sislelabs/kuso/commit/817278ad9bdd5bace74cd5e956b7d346c2279187))
+- Upgrade buildkit to v0.34.2 and the registry to 3.1.2 ([8c2a9ea](https://github.com/sislelabs/kuso/commit/8c2a9ea6981dfaf118d21bb037119b0ffca258ee))
+- Build new static services with node:22 ([096a9b2](https://github.com/sislelabs/kuso/commit/096a9b2edee68673d2a35c1c6bcac119e94f666d))
+- Pull S3 addon images from pgsty/minio and pgsty/mc ([2932fb6](https://github.com/sislelabs/kuso/commit/2932fb6410266d3d3783079129691fa215e12131))
 
 ## [0.36.0] — 2026-11-08
 
 ### Other
-- Keep addon images current: scan, pre-pull and roll newer builds of their tag ([7daec78](https://github.com/sislelabs/kuso/commit/7daec78f7a3aff990992bad9d8b9f06f415c9042))
-- Let a second sandbox run beside another and pin its traefik chart ([11a8d43](https://github.com/sislelabs/kuso/commit/11a8d4392facdb08f5e4d397f27bbf7f922505f7))
-- Delete orphaned registry repos by default ([f840349](https://github.com/sislelabs/kuso/commit/f8403496d45d20b268a996d9f7979d7aedde178d))
-- Show the environment selector in the phone header ([c9ec4cb](https://github.com/sislelabs/kuso/commit/c9ec4cbe96ed5694e5d5ae7b891fa5b94c50348f))
-- Say a reviewed source change deploys through its build ([567cb19](https://github.com/sislelabs/kuso/commit/567cb19f9a0b4ef2b9d84c6f9b1e27fd44369deb))
-- Name a cordoned node and an early-closed build log stream ([dc19249](https://github.com/sislelabs/kuso/commit/dc192494b8d8849ddf3d94670660e7fa3bb45b5f))
-- Match the Deploy settings to what pushes actually do ([7a91320](https://github.com/sislelabs/kuso/commit/7a9132097109375ea650030a403a7f473bc5c910))
-- Count nginx [emerg], [alert] and [crit] lines as errors ([cca2838](https://github.com/sislelabs/kuso/commit/cca2838864f97215856256ea30c201ddfb6f1ed3))
-- Stop "Applying changes" lingering after a rollout finishes ([7b71e03](https://github.com/sislelabs/kuso/commit/7b71e03e40a6e28eb6c12a5c9a90f28c4b648436))
-- Flag builds that never became ready as rollback targets ([802e2fe](https://github.com/sislelabs/kuso/commit/802e2fe1c2000213e93bdd715e7d7a55bdab47da))
-- Clear crash and alert notifications once they recover ([b8668ed](https://github.com/sislelabs/kuso/commit/b8668ed0ab3f84efed946da984fc0bfd55b3bddf))
-- Block invalid ports and promise the real URL on image deploys ([d78e78e](https://github.com/sislelabs/kuso/commit/d78e78e097f37fc9973108619b9d94f953168440))
-- Say why a build that can't start is stuck ([0759441](https://github.com/sislelabs/kuso/commit/07594415707b46fac5edd3d26454df207847b63a))
-- Build when a reviewed change touches the service's source ([be5a5d4](https://github.com/sislelabs/kuso/commit/be5a5d43ffc95eb7f01e14406503c2cdf13e813c))
-- Scope service history to the live service's lifetime ([323be42](https://github.com/sislelabs/kuso/commit/323be42952a39d08b7ce8f83560ba195dcb01488))
-- Link failed-cron notifications to the service's full page ([1eed98e](https://github.com/sislelabs/kuso/commit/1eed98e732a32fda090b21b75b02454f4fa8c638))
-- Point the Errors failure-state test at the panel's query ([a8b7e1d](https://github.com/sislelabs/kuso/commit/a8b7e1d527e042bbc43bf4fe0b0b2a929e2cb1af))
-- Say how often an alert rule notifies and give Off its own shape ([6fd0532](https://github.com/sislelabs/kuso/commit/6fd05324ded43cae1716a415bf42bf920832e700))
-- Open log lines from the keyboard, wrap by default and say Streaming ([2b645bb](https://github.com/sislelabs/kuso/commit/2b645bb2b5afeacfad142ee5162d5d40dd08cbf5))
-- Name the metrics error card 5xx responses and draw sparse samples as stems ([f3ce183](https://github.com/sislelabs/kuso/commit/f3ce183e8015878757e0c2e01a68015bfe119a2e))
-- Make Discord alert cards quiet and readable ([f9451ba](https://github.com/sislelabs/kuso/commit/f9451baedf803bbe6a4b3682ccd71db74d7db197))
-- Link notifications to the service's full page ([52b9f96](https://github.com/sislelabs/kuso/commit/52b9f964b8db05436c19bf8162fab18a0ab18876))
-- Count an alert's all-clear as recovery, not attention ([e6cf5d8](https://github.com/sislelabs/kuso/commit/e6cf5d8f8966ee0eb946a31a9fc4d2fdad1cc587))
-- Say why the traffic charts are empty ([c7c44ea](https://github.com/sislelabs/kuso/commit/c7c44ea861dcc03ea15846988f9f68687709b3ec))
-- Keep an error chain open until logship has stored all of it ([f56bb8e](https://github.com/sislelabs/kuso/commit/f56bb8e99deeba1942c83eaa2c7bda3c022b59ea))
-- Land Change branch on the Branch field, focused and highlighted ([e422b22](https://github.com/sislelabs/kuso/commit/e422b223b7ed24e67848be4f5c0ff4d8abd3a2de))
-- Put every marketplace icon on the same tile ([d9bfb15](https://github.com/sislelabs/kuso/commit/d9bfb1579493f86eddb045b55e5388d485988b2e))
-- Give set-up teams a next-steps checklist on the welcome page ([849d8a0](https://github.com/sislelabs/kuso/commit/849d8a04ff1a98dba6b74064786205d084ab9d35))
-- Lead settings with missing backup coverage and trim the long Cluster group ([f26e654](https://github.com/sislelabs/kuso/commit/f26e654e77ecaf86998446d9f08c0bd7fb839fd5))
-- Log in to private registries and explain runtime limits in the image forms ([36af33c](https://github.com/sislelabs/kuso/commit/36af33c6db2e2eadc5f18c1951848e1aae76b6e6))
-- Explain a rejected variable name on Enter and put the pooler note on its group ([39e2b25](https://github.com/sislelabs/kuso/commit/39e2b25c48fff27f178f4b51488db261609099be))
-- Keep the focused field clear of the staged bar and announce its count ([cb5f5e2](https://github.com/sislelabs/kuso/commit/cb5f5e2a6ea4ffa8b306d6210011e4c9dac64a90))
-- Say how each settings card commits and land search on the field ([ab88d1e](https://github.com/sislelabs/kuso/commit/ab88d1ec2798c6403240f2b302b7357594936278))
-- Show Reverting in the health banner while a revert is in flight ([e097d2c](https://github.com/sislelabs/kuso/commit/e097d2cd7d3f82c1c97b7e035fefa702e546240d))
-- Check the registry for an image tag before deploying it ([69a9682](https://github.com/sislelabs/kuso/commit/69a9682d467f65f4fc87e727aab69d9d808d4424))
-- Lead a failing rollout with Revert and show why it crashes ([0daca2d](https://github.com/sislelabs/kuso/commit/0daca2d16e4e5009aee97de2310fec2579967f7c))
-- State a build failure once and merge repeated pod events ([ac33696](https://github.com/sislelabs/kuso/commit/ac33696c48c4d2f0c05afc694989b1e53e4ed19f))
-- Report why a service's container keeps crashing ([1ed4fa8](https://github.com/sislelabs/kuso/commit/1ed4fa8a753dd05be41c44881d7bbd54a2298fd4))
-- Shorten the full-page toast for Settings and Logs ([b766241](https://github.com/sislelabs/kuso/commit/b766241cf8db6ac73f2678b1312dc70547176d63))
-- Align the peek and full page and open Settings and Logs in the page ([56a16e3](https://github.com/sislelabs/kuso/commit/56a16e37d7c0501ba48fd615bd15d3ee62b1fbd1))
-- Label uptime coverage as uptime ([081c8df](https://github.com/sislelabs/kuso/commit/081c8dfc506b819608b36a85279f5edc717e6dc9))
-- List cron jobs in the resource rail and the phone project view ([c74f730](https://github.com/sislelabs/kuso/commit/c74f730b10ce0295738bf952112b01b6deda19b4))
-- Make canvas cards say what they are and what failed ([3b5c9af](https://github.com/sislelabs/kuso/commit/3b5c9af9f226771efa4e90b839f341d7c7324685))
-- Route canvas edges through their own ports and keep the opened node in view ([b2e168a](https://github.com/sislelabs/kuso/commit/b2e168aeaea6cd2d139bdafbf94ee7fb04727a72))
-- Check status-chip text contrast and tint the locked delete button red ([b4c86fb](https://github.com/sislelabs/kuso/commit/b4c86fb3e0b76616d4bbe971b7a9d25e73f7f252))
-- Show the missing GitHub App notice once per project ([39a09a6](https://github.com/sislelabs/kuso/commit/39a09a6bbf38a5a0276fa8dfe7394e8823b3e168))
-- Tie settings copy to what the cluster and form actually do ([0e59b32](https://github.com/sislelabs/kuso/commit/0e59b321ef9dce7ead5e067def622719255a3f3a))
-- Count staged changes the way the review lists them ([619f291](https://github.com/sislelabs/kuso/commit/619f291d9313020beeb1aeff7ed13aa91c0a3a1e))
-- Ask which addons a new service connects to ([12e2055](https://github.com/sislelabs/kuso/commit/12e2055d86609b2f09da02b23b99cb94620b9a4e))
-- Count failing services next to uptime coverage in the project strip ([201f901](https://github.com/sislelabs/kuso/commit/201f90115004dbb40aaafca733262e19eb44ec50))
-- Follow rollouts in deploy feedback and lead failures with their fix ([a1a800a](https://github.com/sislelabs/kuso/commit/a1a800a8dd98c9a55372638015343bbb1f59abf1))
-- Mark never-ran tags inside folded image switches ([911347a](https://github.com/sislelabs/kuso/commit/911347a05ff55be8d6db2a636858e6531c625b6f))
-- Count every log line in one level bucket and offer Load older in history ([763f709](https://github.com/sislelabs/kuso/commit/763f709b79f1160bc31ed7f8abb89e35dc4efb08))
-- Edit alert rules in place and send a test notification ([7ca7282](https://github.com/sislelabs/kuso/commit/7ca7282fa5a27c8d664e25c85d71c94197a7f7d7))
-- Resolve error groups and filter errors since the current deploy ([321ec5b](https://github.com/sislelabs/kuso/commit/321ec5bcdeb1a08225142f4a1082113b3b5527b9))
-- Locate the failure line in the shown build log and link to it ([e29fea7](https://github.com/sislelabs/kuso/commit/e29fea763f00c56e11fb8474dfce8193cc49ecd8))
-- Roll back image releases in the viewed environment and mark never-ran tags ([88de777](https://github.com/sislelabs/kuso/commit/88de7774b7e493644b64c8b8874081265c676b78))
-- Return only a delivery category from alert test sends ([117c935](https://github.com/sislelabs/kuso/commit/117c9359ba6337c0443ad54a2dc00ed1999eacae))
-- Edit alert rules and send a test notification for one ([3f43643](https://github.com/sislelabs/kuso/commit/3f43643746e3ab42e7b3c041fa36afbf366c310a))
-- Group nginx-style errors stably and let error groups be resolved ([54af656](https://github.com/sislelabs/kuso/commit/54af65662ed4c1ae9a8b99cda3cd6c2133ad5f63))
-- Roll an image service back in one environment and record which images went live ([71e7028](https://github.com/sislelabs/kuso/commit/71e7028ec4d71defb75698c23ee09ce44686c6de))
-- Match the fatal-error page's muted text to the new tertiary colour ([877ca14](https://github.com/sislelabs/kuso/commit/877ca140368088438009204ee080467fcfa58fba))
-- Leave enough room for the addon status row and CVE chip ([2992779](https://github.com/sislelabs/kuso/commit/29927794e3807564d8dab4acbf22be243a8e4b74))
-- Announce rollout state changes and make header actions one tab stop ([5bcbd83](https://github.com/sislelabs/kuso/commit/5bcbd8326ceae869e15212a7e5b8efa97ef6bdd7))
-- Show a chevron on clipped tab strips and start phone logs unwrapped ([c6d0255](https://github.com/sislelabs/kuso/commit/c6d02557116f01518b31d77b58e91d208cd36e07))
-- Shorten the errors-unavailable notice ([572e335](https://github.com/sislelabs/kuso/commit/572e335dfdf1d3b1cefc3ca64b2e5fbe9953271a))
-- Widen addon cards for the CVE chip on the status row ([6e34337](https://github.com/sislelabs/kuso/commit/6e34337c3a31e37d1e1e707aeccf129ef338e2f0))
-- Align full-page workspace content with the header grid ([1df44ea](https://github.com/sislelabs/kuso/commit/1df44ea5f194759f820d42bd35d31dce9aea5ee5))
-- Say errors are unavailable once per page and summarise folded project groups ([522b7ca](https://github.com/sislelabs/kuso/commit/522b7ca37c6b1139c47a0a31968a6867a36952ea))
-- Fit canvas card names and show a one-line cause on failing cards ([c89a05e](https://github.com/sislelabs/kuso/commit/c89a05ecb74fc936f979f1c45f63fa22be65d8d2))
-- Raise tertiary text contrast for small meta text ([b6fd589](https://github.com/sislelabs/kuso/commit/b6fd589cbe087955e4550a8cdd56961b2d341a63))
-- Drop the rollout_failing cause that repeated the server detail ([6ef694f](https://github.com/sislelabs/kuso/commit/6ef694f7a94f113506f1ba6d45419a1d00df795a))
-- Say Not deployed for a never-deployed uptime check and flag missing error summaries ([08af1c1](https://github.com/sislelabs/kuso/commit/08af1c19c02e3be5796071bc18d95e4b0faa3012))
-- Show failing rollouts with a revert, rollout outcomes on config changes and folded image flip-flops ([1811e58](https://github.com/sislelabs/kuso/commit/1811e58830a827a153d279533a682d3af1a35620))
-- Derive every service status and count from one selector, including rollout_failing ([7506a4d](https://github.com/sislelabs/kuso/commit/7506a4dbc8d5b2cc7f51a0522da3ba5e7befa79e))
-- Record which revision a revert replayed ([ab7f418](https://github.com/sislelabs/kuso/commit/ab7f41895a5776e5fecba57f578187cdc6529c7c))
-- Ignore finished pods in drift and send each pod's image reference ([54d9ca0](https://github.com/sislelabs/kuso/commit/54d9ca01349a0709b02a63e319b3953a42863b0b))
-- Call a failed build of a deleted service branch a failure with a fix, not a non-event ([77fbc74](https://github.com/sislelabs/kuso/commit/77fbc749695941a82f7da545abf0720f1f8b2d24))
-- Report a rollout whose new pods fail while the old version serves as rollout_failing ([0040d64](https://github.com/sislelabs/kuso/commit/0040d64dad5160c9666827042b4032d14c8a05ee))
-- Land newly created services and addon fix links on their full pages ([8a042a6](https://github.com/sislelabs/kuso/commit/8a042a690326ff162c6370667fd1a2de04d60d6e))
-- Make the typed-name gated confirm button look locked, not broken ([530bb9b](https://github.com/sislelabs/kuso/commit/530bb9b221c4a78b33d5298ae8f195e1b0549b33))
-- Count unlevelled log lines as other and give continuations their head's time ([11c427e](https://github.com/sislelabs/kuso/commit/11c427e92de52f399d996c9444cb5502347f3e0c))
-- Show exact tab counts and scrollable tab chips on phones ([2ac3b06](https://github.com/sislelabs/kuso/commit/2ac3b06748339d9e859b9ee095c7369c638d0387))
-- Land marketplace deploys on the canonical service page ([613adef](https://github.com/sislelabs/kuso/commit/613adef7781d3c1def1a0762bb754b59c90f95c0))
-- Keep one remembered, resizable peek width across tabs ([0a8a469](https://github.com/sislelabs/kuso/commit/0a8a46932da0771b0510a6191441ea6865cc9e19))
-- Read every service status from one selector and fold the problem banner into the health strip ([e54e46d](https://github.com/sislelabs/kuso/commit/e54e46d69453f719bf109f516ab4fa0eb47b78c9))
-- Open the alert rule dialog in place from a service's Alerts card ([53980fe](https://github.com/sislelabs/kuso/commit/53980fe14ee2405610e7fe302583936c2ed0c5b6))
-- Block adding a domain another ingress already serves ([dcedf44](https://github.com/sislelabs/kuso/commit/dcedf448a28760bd48852d9d8320730aa97eaa38))
-- Grey out empty pooler keys in the reference picker and focus an inserted reference ([ad10e52](https://github.com/sislelabs/kuso/commit/ad10e5294c48e6578fff87450bcfa0122d1bd755))
-- Keep the staged-changes bar off content and above the mobile nav ([80c23e8](https://github.com/sislelabs/kuso/commit/80c23e809bd3d7c70b94eb92d3fdfb157aaba0d2))
-- Show the last health check test in the deploy review and confirm a failed one ([6f931f0](https://github.com/sislelabs/kuso/commit/6f931f018cd548cafbf334977349ef6415e350e8))
-- Split pasted image references into repository and tag and require a tag ([cb72908](https://github.com/sislelabs/kuso/commit/cb729086bd4956d3fad397dd89505adce943a93a))
-- Mount the staged-changes bar on the canvas and full pages and mark staged services on the canvas ([020cba2](https://github.com/sislelabs/kuso/commit/020cba25971afe13c7d3e7bba7658753fc6bd766))
-- Underline active tabs in the accent and open notification targets as full pages ([6c42a64](https://github.com/sislelabs/kuso/commit/6c42a64f727f545908f588afbfc56be424afadc5))
-- Show a not-found state for a service link that no longer resolves ([be5a71f](https://github.com/sislelabs/kuso/commit/be5a71fab387744beb50f438b84ece72bbe8c96a))
-- Open the full page from the canvas, the palette and phones ([7a713c8](https://github.com/sislelabs/kuso/commit/7a713c83b8fae97727745672e4f854e0bfa602b0))
-- Split the service and addon overlays into workspaces a peek or a page can host ([cf26f77](https://github.com/sislelabs/kuso/commit/cf26f773b00de22701808446c965e763fcb68961))
-- Open sign-in on a canvas preview and carry the card recipe to projects and empty states ([f3c2089](https://github.com/sislelabs/kuso/commit/f3c20896daa89d2d9712b3f9c0225a5eb4e81e2b))
-- Draw the canvas as drafting paper with lit node cards and a status rail ([9571bda](https://github.com/sislelabs/kuso/commit/9571bda25601497fc8031031c304c9de8270460f))
-- Give kuso a display face, a sharper indigo accent and lit surfaces ([c323223](https://github.com/sislelabs/kuso/commit/c323223579a067d25baac05d80328cf9ba315517))
-- Say deploying, not saving, in the settings card notes ([b220c9a](https://github.com/sislelabs/kuso/commit/b220c9a17a55ac17edbb3372e78b71542a2ad7b2))
-- Settle the variables editor once a deploy lands and only mask secret-looking staged values ([b7a898c](https://github.com/sislelabs/kuso/commit/b7a898cba142c34af84642c77a4cb25b9a0bd531))
-- Stage variable edits and deploy them with the settings ([2ce501b](https://github.com/sislelabs/kuso/commit/2ce501b683b2422995300ed0e9ae8c8693395bc3))
-- Stage service settings edits instead of saving each card ([79eff4f](https://github.com/sislelabs/kuso/commit/79eff4f5d9502368d71c6e39f849d5ee52667fa0))
-- Record the staged-changes note in the audit log ([4393c7d](https://github.com/sislelabs/kuso/commit/4393c7d572cd2c9f4facf71764b728fe93e2eb1c))
-- Apply a service's staged changes as one env write so pods roll once ([9165af7](https://github.com/sislelabs/kuso/commit/9165af79e4dceafa00dba2ca33c8d7248d7d976d))
-- Show what a settings change touched in deploy history and drop the unused trigger chip ([14b7120](https://github.com/sislelabs/kuso/commit/14b71201283c553ba03521877e7f6a86e7e916be))
-- Show the auto-deploy pause even when the GitHub App is not set up ([32bc6bb](https://github.com/sislelabs/kuso/commit/32bc6bb42d3d25b3de695abab0c02f860c4f3609))
-- Hide notifications for deleted services and add a project feed filter ([2080511](https://github.com/sislelabs/kuso/commit/2080511dc4b4248aa62a773ebd41eba894d65241))
-- Rework the alert rule form and status dots ([739e2d8](https://github.com/sislelabs/kuso/commit/739e2d89958fb75010aa6807c652dcc9b52623e3))
-- Offer Retry when a stored build log fails to load transiently ([af51b09](https://github.com/sislelabs/kuso/commit/af51b09c956c4a08c840232eca45ebd3c7c76fc4))
-- Show build triggers as muted text and drop build time on rollbacks ([1afaa01](https://github.com/sislelabs/kuso/commit/1afaa01e4259dffc674fab16b81162eae28b97ae))
-- Reclassify old generic build failures from their archived log ([f86cd40](https://github.com/sislelabs/kuso/commit/f86cd40c3872e158b753cd534db237233baab3c1))
-- Give image services a release history with one-click rollback ([26025c7](https://github.com/sislelabs/kuso/commit/26025c717517b35806b99d11e93881994e50c2ce))
-- Hold the overlay on Keep editing, size log tools for touch and make Stop copy honest everywhere ([aac7065](https://github.com/sislelabs/kuso/commit/aac7065a8c92a321b86e027883c374ebe1fbbd77))
-- Tighten the never-deployed banner, widen Logs and Settings at 1440 and use the live URL on Deployments ([155e246](https://github.com/sislelabs/kuso/commit/155e2469528650858b5702bcdec8f71ecad9d739))
-- Edit usage cost rates in a small form instead of the raw Kuso spec ([9c9ae5a](https://github.com/sislelabs/kuso/commit/9c9ae5a4aecd333dca0c25b1a48753bd3e940cb4))
-- Lead the Backups page with coverage and overdue counts and point fixes at S3 first ([1aab4a1](https://github.com/sislelabs/kuso/commit/1aab4a18bd0253a5eae84797581a2b456f8933b6))
-- Render addon-injected variables and addon references as the same chip ([76a5d60](https://github.com/sislelabs/kuso/commit/76a5d60fe94e4b2935756039a41bba18c366ecfb))
-- Give phones a section picker and separate health tap targets, and fix overlay tab and scale input names ([6f0c7b8](https://github.com/sislelabs/kuso/commit/6f0c7b85c1a297b1cbb8c4a4f6e913d58f295159))
-- Open the Errors tab on the overlay's environment with an All environments option ([90ff116](https://github.com/sislelabs/kuso/commit/90ff116049078204558b188f3154341740de0533))
-- Drive never-deployed services from one first-run state and fit Stop and worker copy to ingress ([e0bf636](https://github.com/sislelabs/kuso/commit/e0bf636ea7109dcd960b01809893c19cb9f7c4b6))
-- Call the uptime ping Uptime, keeping Health check for the pod probe ([b723cc0](https://github.com/sislelabs/kuso/commit/b723cc0f0baea13e088468c3f5c15e60eaf124d2))
-- Say which environments each settings card and the variable list apply to ([5606adb](https://github.com/sislelabs/kuso/commit/5606adb0ec6d99c0d0a5aa89b291ad50c3646479))
-- Guard every overlay exit with one unsaved-changes dialog and remember Expand per tab ([a767486](https://github.com/sislelabs/kuso/commit/a767486155fc644d3e76cd750d6ecf8f12463d35))
-- Tighten the image form, template logos and mobile alert error copy after a look at 1440 and 390 ([ee6f389](https://github.com/sislelabs/kuso/commit/ee6f38939f2acc97c52f6a63436d1de58205a822))
-- Treat container-prefixed kubelet notes as collector notes ([fbfc61c](https://github.com/sislelabs/kuso/commit/fbfc61ca0661b0e1f3ce7fa0f6c1102f6d9ce5c3))
-- Name the timezone on cron schedules and custom log ranges ([fcfe653](https://github.com/sislelabs/kuso/commit/fcfe653d1e2bec9556b8f8fa779c368ceef35d1d))
-- Collapse mobile recent alerts to a counted line with an error state and a server-side project filter ([e458ae3](https://github.com/sislelabs/kuso/commit/e458ae37a35597e74207d8b9768d5df3ddcd64bc))
-- Order the log buffer by time, move collector notes to their own strip and drop duplicate timestamps ([424a066](https://github.com/sislelabs/kuso/commit/424a0667c17a939b0b0fc0b615c3fe872a2db180))
-- Sort the project list view and mobile cards by status severity, then name ([4de89e0](https://github.com/sislelabs/kuso/commit/4de89e01068c1908b7e6c537e83ef8397c3cd0a2))
-- Count failing and stuck services in the project headline, not just uptime checks ([20aa056](https://github.com/sislelabs/kuso/commit/20aa056a3d48a63fdc8693fea635b9898d6eefc3))
-- Open projects and services from the palette on Enter, drill into actions with → or Tab ([d7c0051](https://github.com/sislelabs/kuso/commit/d7c0051d4b1ab38dc35a9c201c92dae40a6262dd))
-- Show the same live URL on the canvas menu, palette and first-deploy checklist ([8fc1437](https://github.com/sislelabs/kuso/commit/8fc1437d317e3b6483d5871d2a64d5b6513230e2))
-- Keep canvas service names whole: badges get their own row and cards widen for long names ([6ebc098](https://github.com/sislelabs/kuso/commit/6ebc09890295c7604b9241e7a0924f468fafa3af))
-- Keep the stuck image-pull reason stable across kubelet retries and drop the redundant rollout chip ([16e20a8](https://github.com/sislelabs/kuso/commit/16e20a8c5ce38b95484df47b73c4be0021cbee02))
-- Match the pod events section to the server's event shape ([8b263bf](https://github.com/sislelabs/kuso/commit/8b263bfac41448611aeb427667e0bfc96f242a0a))
-- Count project card health with the Health page's buckets ([055901d](https://github.com/sislelabs/kuso/commit/055901dbf963f5a5bf453c860088eebfa37c2f3c))
-- Read addon health from the server rollup in the addon overlay ([075f529](https://github.com/sislelabs/kuso/commit/075f52965d34cc12c6773d0528132e55fc50da13))
-- Show Stuck with its reason in the overlay header and canvas card ([4613f2e](https://github.com/sislelabs/kuso/commit/4613f2ef32f5a230bc898aa786fdbb376323b73e))
-- Count only current pods in instance and replica counts ([5a2c190](https://github.com/sislelabs/kuso/commit/5a2c1908576fa8a778802201d1f002e39686f6f9))
-- Keep env state details from repeating the state ([0cada9c](https://github.com/sislelabs/kuso/commit/0cada9ca72a3d352974fcd2bbb592b9e1cf501c2))
-- Read stuck and addon pod readiness from the server everywhere ([040f588](https://github.com/sislelabs/kuso/commit/040f588d02c01c9a4c7a58fd67cb5909de667f5a))
-- Mark the kubelet's missing-container-logs line as a warning ([aecde7c](https://github.com/sislelabs/kuso/commit/aecde7cc0fc73728c8289b288a755ced0aca0161))
-- Expose node pressure conditions in the node list ([823a8ac](https://github.com/sislelabs/kuso/commit/823a8acba6df8d52e42ad579deac4e3d03119822))
-- Fold pod readiness into the addon list status ([5ca59a7](https://github.com/sislelabs/kuso/commit/5ca59a7154185c6e6509703c0dbdbbc9790a12a5))
-- Report stuck rollouts, current pods and pod events for services ([5eadc70](https://github.com/sislelabs/kuso/commit/5eadc7099c4053062377041393572f163866c38a))
-- Show the same live domain, version label and calm rollback chip across canvas and overlay ([24b3834](https://github.com/sislelabs/kuso/commit/24b3834127f7751b6d37da9812d4ae359351293f))
-- Tidy the overlay on phones and colour Deploying like everywhere else ([486325d](https://github.com/sislelabs/kuso/commit/486325db891d8dd95c5e6f1237255e3890c2a70a))
-- Stop repeating the failure cause and name addon versions one way ([151a4b8](https://github.com/sislelabs/kuso/commit/151a4b8c15040cb8c1087be4135213ab54610199))
-- Show the exact DNS record to create when a custom domain is added ([0a2ec66](https://github.com/sislelabs/kuso/commit/0a2ec663d1138d1d41a23c4c2e14e686680c4cea))
-- Flag env references an addon doesn't provide and offer the fix ([9ed4911](https://github.com/sislelabs/kuso/commit/9ed4911b0cc8b60fccda8f1e7cf39efe94eb98e3))
-- List a service's alert rules in its settings and keep New alert scoped to it ([ad0ef88](https://github.com/sislelabs/kuso/commit/ad0ef88a2146e11fd1eecf796f58e2b435e23463))
-- Show the service's pod events inline on Deployments ([328aa0b](https://github.com/sislelabs/kuso/commit/328aa0b0e95a738f6068d88aab37f00b5011110a))
-- Show an image service's image and tag under Source and link the banner to them ([95bfed3](https://github.com/sislelabs/kuso/commit/95bfed3ee6cff68681b74fe57a4cce92786a503e))
-- Make empty metrics one line and name sampling gaps instead of counting samples ([f5e7c0e](https://github.com/sislelabs/kuso/commit/f5e7c0e42f1aed9db63893e5d4081265da1537cc))
-- Keep the service header steady and hide actions a fresh service can't take ([1d21824](https://github.com/sislelabs/kuso/commit/1d21824770960f08663fd601c38adc636dbdd82a))
-- Title builds by commit subject and show rollbacks as neutral, pinned events ([afc6767](https://github.com/sislelabs/kuso/commit/afc6767d353e60797fb61e7c68b127263d5632bd))
-- Mark date changes in logs, say in view on level chips, keep a compact clock on phones ([8b94067](https://github.com/sislelabs/kuso/commit/8b94067bba626fcef64a46dc747a53c487f34bc6))
-- Collapse repeated mobile alerts and wrap their titles ([d2c7057](https://github.com/sislelabs/kuso/commit/d2c70575b38356397ca72e5ca9caf60c271754a2))
-- Resolve a service's shown URL the same way on cards, canvas and list ([5bb9ac3](https://github.com/sislelabs/kuso/commit/5bb9ac33c2e85eab57d864818331f4e4aab737ad))
-- Show node pressure on the nodes page and nav, dedupe roles and time out the package check ([1d1a5a7](https://github.com/sislelabs/kuso/commit/1d1a5a7901454e4e215d51d212fb5fbe7a290f8c))
-- Link failing health checks in the canvas strip to their service ([027c20a](https://github.com/sislelabs/kuso/commit/027c20aa17346462d6782cda306682d7adb7fa36))
-- Spell out project card status as live-of-total with the shared status colours ([b44fea8](https://github.com/sislelabs/kuso/commit/b44fea8f399c5ca5abcb909f0f82316a5e0e82c5))
-- Teach the UI about live-build rollbacks, unreachable git hosts and disabled update checks ([7f19ded](https://github.com/sislelabs/kuso/commit/7f19dede6ce7704ddabfc79be2cb723fb0bc6b12))
-- Give the canvas card's URL the full row ([d9d851e](https://github.com/sislelabs/kuso/commit/d9d851e9f25ac4f8ade99daa6005cfe941e440cc))
-- Show the commit an env actually runs on the canvas ([55cfb32](https://github.com/sislelabs/kuso/commit/55cfb3252d50314dc51cb9b97cfd3ce5dd3d2954))
-- Serve the running version even when update checks are off ([9a84b92](https://github.com/sislelabs/kuso/commit/9a84b9223f14db4586ff4dcc4c61e9cc96864e47))
-- Show default alert thresholds and plain JSON for invites in the CLI ([e3f7c63](https://github.com/sislelabs/kuso/commit/e3f7c6310272d1e7cc6082e1c681d0ee8c603c88))
-- Classify clone failures that can't reach the git host ([0185e08](https://github.com/sislelabs/kuso/commit/0185e08c1a1fb6fe4ceb5dd49eee007e53b8628b))
-- Keep a service's branch in kuso apply when repo is omitted ([6e7953b](https://github.com/sislelabs/kuso/commit/6e7953bae6a33a6ce96044a6e16dfc1664a76fea))
-- Group errors that differ only in ids, timestamps or durations ([abccc06](https://github.com/sislelabs/kuso/commit/abccc06adaef265356b2fc75e3d0f32ed8e24fbf))
-- Stamp a deploy time on image-runtime services ([93f7108](https://github.com/sislelabs/kuso/commit/93f7108452a3df3594b33c91915d35b80a6623ca))
-- Stop drift reporting a rollout or port change that never lands ([1a6e4fc](https://github.com/sislelabs/kuso/commit/1a6e4fc04a3ac5301b905438ae4c5f28445994ce))
-- Roll fromService workers back with their source service ([bf4fdba](https://github.com/sislelabs/kuso/commit/bf4fdba78452e85b2834bca745333c5e622b7516))
-- Render bell notifications through the shared humanizer ([ca0cb64](https://github.com/sislelabs/kuso/commit/ca0cb64af93bd026e32425bab2089882a858c4fe))
-- Show Degraded in the service header when replicas are short ([c0ace33](https://github.com/sislelabs/kuso/commit/c0ace33cab88f0572dedfd4330099c108129dbfd))
-- Show the new service's URL next to the create buttons ([4b35930](https://github.com/sislelabs/kuso/commit/4b35930da5496559571f92f31ea963091fd211d4))
-- Let the service panel expand to full width and remember it ([848252f](https://github.com/sislelabs/kuso/commit/848252fecb2cf853e47ea5deb321ba3c10e82707))
-- Scroll the shortcuts sheet on short windows and label panel shortcuts ([ddd0f3d](https://github.com/sislelabs/kuso/commit/ddd0f3d24a1a5af19bacde704ac03803d8d112fd))
-- Match the service header status to the canvas and flag slow rollouts ([e72a4c7](https://github.com/sislelabs/kuso/commit/e72a4c7ad2436530695ecebac1947a55452e0012))
-- Show the DNS record table whenever a custom domain's record is wrong ([9ea8f0a](https://github.com/sislelabs/kuso/commit/9ea8f0ae5dbb54953553ecb895fbd1bb42d2a31b))
-- Pick the alert rule environment from the project's environments ([376f609](https://github.com/sislelabs/kuso/commit/376f6098f1f44007e39a8994067e62d4427edc1b))
-- Title error groups without the log prefix and add Alert on this ([5d98bcb](https://github.com/sislelabs/kuso/commit/5d98bcb4e12327059c82c6f904562d1040d5d19f))
-- Order the replayed log backlog by time and flag plain-text ERROR lines ([384a6d2](https://github.com/sislelabs/kuso/commit/384a6d2245eec599a1a3142868c288875b3009aa))
-- Name the next step on failed first builds and block retries that can't succeed ([7366f84](https://github.com/sislelabs/kuso/commit/7366f84ebf272da93c2e38c21402943ac3f6706a))
-- Use short service names in cron labels and raise sub-12px text to 12px ([2f7ecfb](https://github.com/sislelabs/kuso/commit/2f7ecfb6909463708aab352ad2a42377876411ea))
-- Give every disabled save and action button a reason ([22f47be](https://github.com/sislelabs/kuso/commit/22f47bec1ac01b8cb56ada7352f7493642228d9c))
-- Fold overflowing overlay tabs into More on phones too ([d58d01a](https://github.com/sislelabs/kuso/commit/d58d01a499ca21996c1cbc3e796318646a224fff))
-- Name the failing channels in the delivery notice and label alert kinds ([fb9cb83](https://github.com/sislelabs/kuso/commit/fb9cb83e267422c33274baecc8e8eecf614fb51f))
-- Show audit entries as human actions with resolved user names ([a90d930](https://github.com/sislelabs/kuso/commit/a90d930a198c1fe5eed5b0eb8bde7bc32cdc9fd4))
-- Stack health strip values under a dotted label and grey out paused checks ([19e7cee](https://github.com/sislelabs/kuso/commit/19e7ceea30f8ee9354a86d4a71fc007bd1a46721))
-- Keep the notification glyph regex lint-clean ([b1b3ce0](https://github.com/sislelabs/kuso/commit/b1b3ce06ac21203860091f4f6e22c38f242aeb33))
-- Fit the canvas to its content, show edge toggle state and open the list on narrow screens ([53a5b03](https://github.com/sislelabs/kuso/commit/53a5b035fba3a1ff76d1b0250bffa3783d847e8f))
-- Let health strip values wrap, fit the list view at 768 and name the env in Metrics ([dacaa6d](https://github.com/sislelabs/kuso/commit/dacaa6ded9e1c76330e496113471ee458d65e6fb))
-- Humanize notification text in the mobile incident view ([2bbf5af](https://github.com/sislelabs/kuso/commit/2bbf5af7ad75b3b8752d2bbeb010f58232681dea))
-- Count only signed-in users as active and show the viewer as active now ([1b758f2](https://github.com/sislelabs/kuso/commit/1b758f2227784245c72b6880b94ac08f3a9be12d))
-- Show a project's auto domain while its custom domain isn't serving ([944939e](https://github.com/sislelabs/kuso/commit/944939eeb17e1021adb958cd0b7d978f29cf57d6))
-- Read uptime, replica counts and errors one way, scoped to the viewed env ([6ec2075](https://github.com/sislelabs/kuso/commit/6ec20757f4a010f32febb666d192a489ee291a07))
-- Format CPU one way across cards, canvas, metrics, usage and nodes ([1c4dfd9](https://github.com/sislelabs/kuso/commit/1c4dfd9a99173ef4ef5786ee66a41beba9e2124c))
-- Mount the service health strip and show the addon's running version ([073907a](https://github.com/sislelabs/kuso/commit/073907a1a2ea7d64f105fe5454f9ddee4d56b3cf))
-- Underline the marketplace updates link so it reads as a link in light mode ([9f49c84](https://github.com/sislelabs/kuso/commit/9f49c848e2f76bce2bccbd7a08fc6c6698c52cb0))
-- Align detected-settings labels with and without a provenance marker ([c92dc43](https://github.com/sislelabs/kuso/commit/c92dc43d21aa1680184570de702c4652a6001f02))
-- Put the repo owner filter beside the search and shorten ages on mobile ([29bf4f8](https://github.com/sislelabs/kuso/commit/29bf4f8b00c6eaf87c68d97113630e5d1a6dd6c7))
-- Point admins at updates when the marketplace catalog is small ([193f436](https://github.com/sislelabs/kuso/commit/193f436fc6e46654d3986de1b6193f57edb7f90c))
-- Open the welcome stepper on the first step not yet done ([7b76c74](https://github.com/sislelabs/kuso/commit/7b76c74b13f82dce0bbe9c1fab7ef2178dac3589))
-- Stop claiming kuso read the repo when detection failed ([ae9e763](https://github.com/sislelabs/kuso/commit/ae9e763e320935a700b122b3a2c91d7f83b11eb2))
-- Sort the repo picker by last push with an owner filter ([b02854a](https://github.com/sislelabs/kuso/commit/b02854ac3551d5bec641cc11934bb95efe090926))
-- Return GitHub repos most recently pushed first with their push time ([3bd5855](https://github.com/sislelabs/kuso/commit/3bd585526cab7a510099b453ae000a012c05f2ad))
-- Restrict .env.example import to project editors ([1635de7](https://github.com/sislelabs/kuso/commit/1635de74afe265938a277bbb6a458418e811ccee))
-- Import .env.example keys and label secret and empty addon rows ([c78ff4b](https://github.com/sislelabs/kuso/commit/c78ff4b50d04ddd84d92491a5ab77ae838e65fa4))
-- Mark the Domains card as applying changes immediately ([3707440](https://github.com/sislelabs/kuso/commit/3707440b0fac475e4736123d2b1ff853f87cfa86))
-- Serve a service repo's .env.example keys for import ([6a1d18f](https://github.com/sislelabs/kuso/commit/6a1d18f7198a031f995f3d7997ad91594a31379e))
-- Name the keys a secret change touched in revision history ([01e89db](https://github.com/sislelabs/kuso/commit/01e89dbc917c4155c2f914935b4022789c9fdc9e))
-- Open alert rules to project editors with project and service pickers ([9729420](https://github.com/sislelabs/kuso/commit/97294202fb715078ebb0c17e93b843d9e7da495e))
-- Let project editors manage their project's alert rules ([153576f](https://github.com/sislelabs/kuso/commit/153576f385fcaab415c0c065a4078572ea732ae3))
-- Expose an addon's running version from the pods response ([9d36822](https://github.com/sislelabs/kuso/commit/9d36822ebebbc2ac68eb26961816c165668545c1))
-- Report the running image and version of an addon's datastore pod ([d07835e](https://github.com/sislelabs/kuso/commit/d07835e7935c767e0547158067a5d7dca62d7f68))
-- List Alert rules for project members and stop promising marketplace apps the catalog may lack ([fa51f52](https://github.com/sislelabs/kuso/commit/fa51f52973217916d46b9a8b86c75c15ba0efe8d))
-- Show a green dot for no failing backups with the coverage gap as an amber caveat ([157e496](https://github.com/sislelabs/kuso/commit/157e4965b720d4bf35a43cec7f7ec046e2ebd48b))
-- Keep canvas badges on one row and read deploy age, domain and stats from project facts ([a338aa5](https://github.com/sislelabs/kuso/commit/a338aa510634ee49f54d29832568da6bd18fd74d))
-- Name addons like services in the overlay and offer the fix next to a blocked Back up now ([342d603](https://github.com/sislelabs/kuso/commit/342d603bb27b123bb480e3c1c49b33d0fe0a397d))
-- Explain every disabled action and keep Save disabled until something changes ([23ae1a2](https://github.com/sislelabs/kuso/commit/23ae1a28c9aacd20a285782dc46640e5f3684944))
-- Show scroll fades on mobile overlay tabs, pin the newest Rollback, honour reduced motion in scripted scrolls ([e47c903](https://github.com/sislelabs/kuso/commit/e47c903ca70d94c500146dbaa84840e728903791))
-- Return focus to the canvas node or list row that opened an overlay ([951108f](https://github.com/sislelabs/kuso/commit/951108f0f08fa33694568ca86d369541041fc7b6))
-- Keep popover focus rings unclipped and dim the canvas less behind overlays ([dc8199f](https://github.com/sislelabs/kuso/commit/dc8199fece109c6f14c22b97962a2f580b0c37db))
-- Mark bell notifications read only when opened or on Mark all read ([2ee6573](https://github.com/sislelabs/kuso/commit/2ee657369a81842ba1f03a9ef25ed5ca4361d9f9))
-- Use the scrim token for the cron dialog backdrop ([51bd549](https://github.com/sislelabs/kuso/commit/51bd549e9daa2e820386bc4903ed0a7ea33c6b8d))
-- Pick the project's headline domain by base domain, apex and service name ([9166cf1](https://github.com/sislelabs/kuso/commit/9166cf1f1b32cd78abe90c3e64718df86094a946))
-- Render every activity actor the same way and expand long messages in place ([f49aefd](https://github.com/sislelabs/kuso/commit/f49aefd29987e900697ed993445067c984006afd))
-- Count addon backups against one denominator and state the usage page's scope ([3728972](https://github.com/sislelabs/kuso/commit/37289724ecc2cfa10ef2381b71224f43c84793de))
-- Show last seen, an Invited state and only live invites as pending on the users page ([9e40fa4](https://github.com/sislelabs/kuso/commit/9e40fa4e5acfec1a9e22219e1264e81342ef2ca7))
-- Word missing-endpoint notices from the server's answer, not a version guess ([42e05bf](https://github.com/sislelabs/kuso/commit/42e05bf7d2f9168b5819c89d57c3452900570781))
-- Show replayed log backlog without fabricated times and relate error-line counts to error groups ([3a124d3](https://github.com/sislelabs/kuso/commit/3a124d3bd756484273e1664c913c2b84bd9c6610))
-- Store the user id, not the username, on terminal and port-forward audit rows ([f3aab88](https://github.com/sislelabs/kuso/commit/f3aab88aba3e8b499b5f4075419f4e6c31bc9f6c))
-- Record last sign-in for OAuth and invite logins and bump it on authenticated requests ([f839a0f](https://github.com/sislelabs/kuso/commit/f839a0f609a1cf5e4bef8a8b1feda510aacdc15f))
-- Group multi-line errors into one occurrence and hide old split groups ([0058f2f](https://github.com/sislelabs/kuso/commit/0058f2f27d809a5ca2416a880b64da3f2685a8b4))
-- Describe marketplace deploy failures instead of showing the raw error ([494edb2](https://github.com/sislelabs/kuso/commit/494edb2ddfdae98662322026157005aff374cc39))
-- Gofmt Go files touched by the UI uplift ([793e0cd](https://github.com/sislelabs/kuso/commit/793e0cd02d5dd28a024ee273d33e65d7d5923e91))
-- Keep the healthcheck blast radius and patch type in the shared modules ([367a7e3](https://github.com/sislelabs/kuso/commit/367a7e341c0aaacd8d23e48e1534676485520f76))
-- Route raw error toasts through toastError ([f99f725](https://github.com/sislelabs/kuso/commit/f99f725869667541a1d9952e93d9fee4d1296dcb))
-- Return GitHub's real status from detect-runtime ([0818bc2](https://github.com/sislelabs/kuso/commit/0818bc2f173f0e5bcc61b44eaf2f94b576d2b32b))
-- Explain repo URL read failures instead of showing the raw fetch error ([f7c9120](https://github.com/sislelabs/kuso/commit/f7c912026619f3c03285ebfc3f5b33eca619b9c6))
-- Read every error badge from the shared project error summary ([98252a5](https://github.com/sislelabs/kuso/commit/98252a5aaea70218a531927f7b5aefac89e13629))
-- Offer a Skip to canvas link on the project canvas ([09a1d29](https://github.com/sislelabs/kuso/commit/09a1d291d8720e22ec784432661838db3e5ed7ba))
-- Rank a service named like the query above variables and actions ([0250dd7](https://github.com/sislelabs/kuso/commit/0250dd7f4bbed660f1a4b00feb8ae931a9281d40))
-- Use one chevron on new-project option cards and tighten marketplace cards ([a5e8334](https://github.com/sislelabs/kuso/commit/a5e8334a8628789cfe764d06fcb1e37341f6465d))
-- Track a project's first URL and tune the page for narrow screens ([5bd9f74](https://github.com/sislelabs/kuso/commit/5bd9f74166497954962af87ac7f5e5a6efecc109))
-- Make the canvas one keyboard stop with tidy routed edges ([64eade1](https://github.com/sislelabs/kuso/commit/64eade1216770b51f5912b782c55734883bbe10d))
-- Give every marketplace app a real logo and flag unsafe first runs ([cf359b1](https://github.com/sislelabs/kuso/commit/cf359b1b5bb5acca3e175cb0d5e09db6db2b9985))
-- Explain why repo detection failed and never strand the user ([ef78740](https://github.com/sislelabs/kuso/commit/ef78740425663fe84722eb75cf8534e696e09aea))
-- Rank the palette by current project, recents and stars ([694753c](https://github.com/sislelabs/kuso/commit/694753c2556c21182165c456e9f942fa19e12ffc))
-- Badge the Errors tab with the shared 24h error count ([d304322](https://github.com/sislelabs/kuso/commit/d30432254e3c51ecc231ec5234e0c90c0005e9ff))
-- Stop storing log lines twice after a leader change ([ffac14c](https://github.com/sislelabs/kuso/commit/ffac14cb7d5f69d4d1a1348df96fb5f5df2b93f6))
-- Leave deleted services out of the project error summary ([b3efba3](https://github.com/sislelabs/kuso/commit/b3efba30949f69464fbe47d558b51ae979f5f3d7))
-- Show the app health rollup at the top of the Health page ([09b824c](https://github.com/sislelabs/kuso/commit/09b824c04de61cd8862c145648d43d40dbcbed9d))
-- State sample counts on sparse metrics and explain live-only resources ([556f539](https://github.com/sislelabs/kuso/commit/556f53996de12abc1fddd6880965f95f21219fd8))
-- Leave a gap in live resource samples while no replica reports ([2025195](https://github.com/sislelabs/kuso/commit/2025195ee41bfd28313c929dda618f1056713220))
-- Draw sparse metric series as dots instead of filled spikes ([afcec6c](https://github.com/sislelabs/kuso/commit/afcec6c592f20bde7e95512c11da719fce3ab6ec))
-- Give errors one definition and label the deep link with its time ([781be0c](https://github.com/sislelabs/kuso/commit/781be0c582e652b64c4f1d11472542a851f334f7))
-- Show absolute arrival times and label level counts as lines ([5e83473](https://github.com/sislelabs/kuso/commit/5e834733d75e0ac6c93a984e9a03366f0c3b9fe2))
-- Count only runtime output as a service's errors ([01f7b0b](https://github.com/sislelabs/kuso/commit/01f7b0b78c1253a448714a092fafc7cd6e3fc9a6))
-- Describe confirm dialogs and their typed-name input with the consequences text ([66c49f2](https://github.com/sislelabs/kuso/commit/66c49f2fbad1593a98bd51acee07bb5c648bbafa))
-- Make deploy history scannable: quiet actions, failure inline, config rail ([5883f3e](https://github.com/sislelabs/kuso/commit/5883f3e265732e4a910f340a01c77d1915174de6))
-- Derive a failed build's step and a newer failed release from build data ([6478874](https://github.com/sislelabs/kuso/commit/647887419a4330c6925dabbb7876a64cc196afc7))
-- Keep one Back up now and the same backups summary across the addon overlay ([c0783ce](https://github.com/sislelabs/kuso/commit/c0783ce540b1ec1aaef7fc9d8b9eeecc389aed19))
-- Diagnose stuck certificates in the Domains card ([e8b22ac](https://github.com/sislelabs/kuso/commit/e8b22ac04fdb7fce034590a48a723b2b8fc36b51))
-- Let an explicit domain re-check skip the status cache ([982976e](https://github.com/sislelabs/kuso/commit/982976e6d5869f5224d52ef1b3ed2247cbdf69ba))
-- Explain why a domain's certificate isn't serving in domain status ([10905ff](https://github.com/sislelabs/kuso/commit/10905ff6993c27604e7cc8add38492e341e7cdcb))
-- Settle in-overlay jumps to a settings card once cards above it load ([5152288](https://github.com/sislelabs/kuso/commit/51522883ddf0ebb106a7798828944adebc5a9585))
-- Show Shell on desktop and let overlay tabs scroll sideways on phones ([b902c63](https://github.com/sislelabs/kuso/commit/b902c63b30d9b44677feec969eec9970c4fa2c5e))
-- Keep the open service or addon overlay and its tab in the URL ([fa80c44](https://github.com/sislelabs/kuso/commit/fa80c446377860b70851162670fe922a18d14e06))
-- Accept health check edits on service PATCH ([e5ce7f6](https://github.com/sislelabs/kuso/commit/e5ce7f693a85adee6000fa182550fefbfc449d9e))
-- Let the addon overlay report tab changes so the page can mirror them in the URL ([c32098e](https://github.com/sislelabs/kuso/commit/c32098e8d331b666e23eabde0213d6f1d9e94a14))
-- Tighten usage and backups status copy ([c36a23f](https://github.com/sislelabs/kuso/commit/c36a23f26585b6c81cabb5bd3e6df613e80548b9))
-- Align users table headers with their columns ([544a45d](https://github.com/sislelabs/kuso/commit/544a45dbfc3ce45c37722ecc8c585c8401e67fa2))
-- Use switches for on/off settings across settings pages ([a2ec495](https://github.com/sislelabs/kuso/commit/a2ec4955459c9cef272ca6c517e9527ed12492f4))
-- Support several skip links with a useSkipTarget registry ([c9c4738](https://github.com/sislelabs/kuso/commit/c9c47380092bcdfa9b404b267cf93a2158a071f5))
-- Draw one focus ring on every focusable element ([83ca320](https://github.com/sislelabs/kuso/commit/83ca320698ff4e0d044bfe89beb8bb1f0d503f30))
-- Give the light-mode primary button a saturated green so it reads as primary ([3e8ed7c](https://github.com/sislelabs/kuso/commit/3e8ed7c90f4fe16fa674275bcb7808276e16944d))
-- Make the usage page count match the projects page and speak plainly ([fd75dd8](https://github.com/sislelabs/kuso/commit/fd75dd8d82d0b49d4dbd1e9898748a896a733730))
-- Tag usage rows as project, platform or deleted ([d8f5697](https://github.com/sislelabs/kuso/commit/d8f5697d75fa90547544e939da9e64484d11339f))
-- Turn the settings landing page into a status board and collapse sidebar groups ([9fa6ddc](https://github.com/sislelabs/kuso/commit/9fa6ddc785d19e06873974cb96a79cc507f86ab8))
-- Use a switch for alert rules and accept prefilled create links ([02e31e2](https://github.com/sislelabs/kuso/commit/02e31e2a508f5436e5b973a211a0a9d4f4642648))
-- Confirm role changes on the users page and order the actions column ([56666e4](https://github.com/sislelabs/kuso/commit/56666e452706352ac2fee7ac9dc22e81d2f7f43d))
-- Default the bell to what needs attention and keep successes out of the badge ([8bde660](https://github.com/sislelabs/kuso/commit/8bde660514f22f5ad24ecaa0567191f437ddf933))
-- Let the notification feed and unread count filter to events needing attention ([f12a361](https://github.com/sislelabs/kuso/commit/f12a3617aaa0b7b4e885385102ff1cdeb02cad82))
-- Close the Gitea installer and Vaultwarden open sign-up ([8f47be5](https://github.com/sislelabs/kuso/commit/8f47be5526c36ecf4c7e169ae9b6ae73aca3a81a))
-- Pre-seed admins and close public sign-up in marketplace apps ([c623639](https://github.com/sislelabs/kuso/commit/c623639be2590a73404d938177cbe441e200ee94))
-- Drop marketplace apps that open setup to the first visitor ([35031e8](https://github.com/sislelabs/kuso/commit/35031e88a74532101750158ccda37666e1c89131))
-- Render every marketplace template in the catalog test ([e564927](https://github.com/sislelabs/kuso/commit/e5649277d1f179967f8aece3f33203d88d8b53e4))
-- Move Stop and Restart into an overflow on mobile incident cards ([3e1ba60](https://github.com/sislelabs/kuso/commit/3e1ba60ebbfef858c715fbbee0d996f5d1a05f7e))
-- Stack the projects toolbar below 1024px so filters don't run under Sort ([5106837](https://github.com/sislelabs/kuso/commit/51068379c0a3f70d16079059eadc36cf259b5222))
-- Use the shared status vocabulary for canvas and list labels ([716c350](https://github.com/sislelabs/kuso/commit/716c350239b17f1d348d7c1b57243672dae1ac56))
-- Let the add-service form return to the detected-settings summary ([f604a84](https://github.com/sislelabs/kuso/commit/f604a8436291c56f7d7577d13b8730bbd7091f7e))
-- Give owned pages the shared header with title-matching breadcrumbs ([25ff303](https://github.com/sislelabs/kuso/commit/25ff3030aa35942e53ce0226977081443773bf00))
-- Lead add-service with a deploy-now card of detected settings ([5fddca6](https://github.com/sislelabs/kuso/commit/5fddca6c35400bfd5d47bb443c8e43f63ed39e58))
-- Wrap canvas node badges under the name instead of truncating it ([a75d515](https://github.com/sislelabs/kuso/commit/a75d515d44df816f1f528480289b3ea66a0a6d77))
-- Restyle project settings as cards with a save per card ([b9b1444](https://github.com/sislelabs/kuso/commit/b9b14446b2a112720ff782324185a140d5d43fbf))
-- Show 24h log errors on project cards apart from Failing status ([109716a](https://github.com/sislelabs/kuso/commit/109716aa8ca0e20d451947cbd6e0a60c736f54b1))
-- Keep project view in the URL and calm canvas edges until hovered ([8ccb02a](https://github.com/sislelabs/kuso/commit/8ccb02a8335d77adafc078837fdf8f0f2cff0438))
-- Offer service actions and settings pages from anywhere in the palette ([025cac3](https://github.com/sislelabs/kuso/commit/025cac359adce9f2b42847ec859fdb498544c449))
-- Give production-affecting confirms one caution style and calm the pending-change chips ([8e8d8ad](https://github.com/sislelabs/kuso/commit/8e8d8ad108b85ab5d277c2a6acc9f76a688d4d7c))
-- Use the shared service status words in the status pills ([4af8a93](https://github.com/sislelabs/kuso/commit/4af8a9391a77b6812fc06091b45f896ed1b76e76))
-- Call a sleeping deployment Sleeping, matching the status vocabulary ([63c814d](https://github.com/sislelabs/kuso/commit/63c814db82f56b7c165dbe6031e119e9c7466272))
-- Open logs from a metrics chart click in the service overlay ([557143f](https://github.com/sislelabs/kuso/commit/557143f4e2b3b70a2f802f87214b5800deff9c7c))
-- Give the dark primary button more colour so it doesn't read as disabled ([8b7f09d](https://github.com/sislelabs/kuso/commit/8b7f09d93eef5b94dfadb16600ee4c89e67e586b))
-- Put Redeploy beside Restart and Stop in the header and walk the first deploy to live ([1a0e9f6](https://github.com/sislelabs/kuso/commit/1a0e9f6e9b46ca70c6eb73f38217770462e6ae04))
-- Name kuso's build containers and reuse the row title in the rollback dialog ([fc99d90](https://github.com/sislelabs/kuso/commit/fc99d90554aa5e0ad298cd7c45da0bf9c1f5a8c2))
-- Show the first error on failed builds, rebuild pruned commits, explain rollbacks ([1624737](https://github.com/sislelabs/kuso/commit/16247379f89b481d09552502e010b301c13d6fc6))
-- Fold build logs into BuildKit steps and land on the failing step ([8b4f824](https://github.com/sislelabs/kuso/commit/8b4f824a9fbec999ca92e8373d8cbb836c5a27e8))
-- Keep 2000 lines of each archived build log, capped at 384 KiB ([a688d01](https://github.com/sislelabs/kuso/commit/a688d01951a17e22fe8c227342a4dc1004ef285e))
-- Preview stack frames and the introducing build on error rows ([f57e9f9](https://github.com/sislelabs/kuso/commit/f57e9f9b4eb9cdcce195f00f56bd55049b51d022))
-- Lay out metrics as one traffic row with a shared crosshair ([3170a1d](https://github.com/sislelabs/kuso/commit/3170a1df7a450996536848cf0983921d0acff801))
-- Show arrival age for untimed live lines and tidy logs on phones ([ff0cb82](https://github.com/sislelabs/kuso/commit/ff0cb82f4cff6d83216eda71e46596a5a79b2105))
-- Mark live log lines that arrive without a real timestamp ([d7ce2bd](https://github.com/sislelabs/kuso/commit/d7ce2bd57c7caa735ed2e8aabea5284715ce236c))
-- Match feed title glyphs with an alternation instead of a character class ([d1398ef](https://github.com/sislelabs/kuso/commit/d1398efb1593729572c096a0106a3e741f789c42))
-- Use a neutral unread badge and drop status glyphs from feed titles ([cdf39f5](https://github.com/sislelabs/kuso/commit/cdf39f5b6c18ad91b5a5551c1b570ec52cf6c76b))
-- Keep secrets masked on older servers and sentence-case the data grid ([b58d8c4](https://github.com/sislelabs/kuso/commit/b58d8c45a3158f6a9b3cd48b03d27cf2b2067e4f))
-- Make each project card grid a single tab stop with arrow-key movement ([be79918](https://github.com/sislelabs/kuso/commit/be7991818d6a3ee9c3eab89999d932bdc0ff1065))
-- Fold repeated audit rows and render reads in a neutral colour ([36dee71](https://github.com/sislelabs/kuso/commit/36dee71ceba106ba49079d5fcd7cf59d0b5d4b7b))
-- Use the run vocabulary for backup coverage and a distinct Health icon ([c0cda22](https://github.com/sislelabs/kuso/commit/c0cda224084107d68ecf31b960e7b1c871909d48))
-- Move shortcuts and theme into the account menu and label nodes at md ([4067dc5](https://github.com/sislelabs/kuso/commit/4067dc517949fa8237dfd6850b6368d8de0008ad))
-- Give the addon overlay the service overlay's chrome ([f5130a4](https://github.com/sislelabs/kuso/commit/f5130a4f4fd19e41822557a816ce1fcdc13c113b))
-- Serve masked addon connection info without an audit row ([cd0fc7d](https://github.com/sislelabs/kuso/commit/cd0fc7d4c40e127c8cb8bd1374441eb65800112b))
-- Type pod failure fields and only claim registered shortcut announcements ([5ec6d17](https://github.com/sislelabs/kuso/commit/5ec6d17ccc5befb8ef63f56edf6e6e4dd1edc3bb))
-- Offer Deploy on never-built services and tidy create forms ([2c4c7ed](https://github.com/sislelabs/kuso/commit/2c4c7ed210b6cd144bdd94c27ae0e8c67616cabf))
-- Tidy the image rollout card and the deploy target toggle ([a8c3889](https://github.com/sislelabs/kuso/commit/a8c3889e92dc785fb1b987174cd3b20003a26240))
-- Hand canvas shortcuts to the global help and recolour addon edges ([fcbbe21](https://github.com/sislelabs/kuso/commit/fcbbe21f26e61ad817c5bfa8e6e7da5c2fccfc77))
-- Lay out a fresh canvas the same way on every load ([e69c642](https://github.com/sislelabs/kuso/commit/e69c6428d09a64d2c8268642aabd1716634fa0e9))
-- Seed the Metrics panel's CPU and memory charts from server history ([15bf267](https://github.com/sislelabs/kuso/commit/15bf267469c275cf9dad721b55878c92dc12e5fc))
-- Keep 24h of per-service CPU and memory history in memory ([4e6f344](https://github.com/sislelabs/kuso/commit/4e6f34479e1c0a59510e04b5c74067ad1c62dce4))
-- Ask before switching overlay tabs with unsaved edits ([5b55bce](https://github.com/sislelabs/kuso/commit/5b55bcecab8c2e9d75125f775d0c619b24fc2657))
-- Preselect the project when opening the marketplace from one ([d18d4e7](https://github.com/sislelabs/kuso/commit/d18d4e72ca51be6fae7fdef9d7320a4409baaed1))
-- Show the rollout on Deployments for prebuilt-image services ([f78c64b](https://github.com/sislelabs/kuso/commit/f78c64b3c17c939acc9fd78b5d0f7b01113688a6))
-- Report why a service pod isn't ready yet ([925bf69](https://github.com/sislelabs/kuso/commit/925bf6901606bc1fd5ec148810a966a21d5507f7))
-- Badge canvas errors from one project summary request ([df611d5](https://github.com/sislelabs/kuso/commit/df611d52d2f8e5b1e9de3103c448fe5706dd95da))
-- Offer create without deploying on add-service and new-project ([729514a](https://github.com/sislelabs/kuso/commit/729514a6b0359fa77f546353fbe24e3ca7fd828e))
-- Let service create skip the first build ([f1c949d](https://github.com/sislelabs/kuso/commit/f1c949dd6fad239c20d68effeeac40b3b038222c))
-- Use the shared page header on project settings ([5eb0249](https://github.com/sislelabs/kuso/commit/5eb0249b9bce7afba3bf18217eecaf445f9450a9))
-- Size the addon Fixed tag to the label scale ([a6e917d](https://github.com/sislelabs/kuso/commit/a6e917dbe98db73701578fcf93e57574983c9d83))
-- Give small buttons and copy buttons a 40px touch target on coarse pointers ([4032451](https://github.com/sislelabs/kuso/commit/40324518326f3b1b0d6121db3cb439079c87fce6))
-- Require the token name to revoke an API token ([df257a1](https://github.com/sislelabs/kuso/commit/df257a12020c1abb1c24fe4b726042acc348ab7f))
-- Use the shared Button for welcome links, the deploy coachmark and the cell editor ([a5a544f](https://github.com/sislelabs/kuso/commit/a5a544f8bfd4e4431d9a2777469551bcb67d3a9e))
-- Use status tokens instead of raw palette colours ([b6cf898](https://github.com/sislelabs/kuso/commit/b6cf898435289c7da79d1c5e5d4bb257ada5f22f))
-- Replace native selects with the shared Select ([1b22056](https://github.com/sislelabs/kuso/commit/1b22056864eea29f15d44c37bba5e8f3e9e83e70))
-- Scroll long ConfirmDialog bodies inside the panel and tidy the uptime badge ([8250de5](https://github.com/sislelabs/kuso/commit/8250de5765b87c069f6f19d8d5c4bda349a19fcf))
-- Move tiny tracked-out labels to the 12px sans type scale ([615414d](https://github.com/sislelabs/kuso/commit/615414d1fce85913684761aac4c489fb7098a24e))
-- Rework node cards into a capacity dashboard ([c73a585](https://github.com/sislelabs/kuso/commit/c73a5853f62c960e36075e84098a24682120b1e4))
-- Adopt shared Switch, Segmented, CopyButton, TimeRangePicker and PageHeader ([c5f5fbd](https://github.com/sislelabs/kuso/commit/c5f5fbd6235508e6a8040372aa5dbff50faf3ba8))
-- List panel and palette keys in the shortcuts help, claim the canvas handoff ([9e66934](https://github.com/sislelabs/kuso/commit/9e66934f368220ed3507c890569905ef0de9a8c0))
-- List exactly what a service delete removes and keeps ([1dd7c9a](https://github.com/sislelabs/kuso/commit/1dd7c9a4b7edb44b12182c791dc0b31c4b7ef543))
-- Redesign service settings as per-section cards with domain status ([f0c62b9](https://github.com/sislelabs/kuso/commit/f0c62b9dbf4c065513a18089778ed3d6de10cf0a))
-- Rework env vars editor with raw .env mode, references and save review ([fa8ecd9](https://github.com/sislelabs/kuso/commit/fa8ecd99c33ae986b44ddd0fbc834b9668b941db))
-- Adopt the shared settings header and width on remaining pages ([9bec1de](https://github.com/sislelabs/kuso/commit/9bec1ded298b33d3e4c8d96d1ed828d78fa119d6))
-- Adopt settings primitives on integration pages and resolve muted-by users ([b64660b](https://github.com/sislelabs/kuso/commit/b64660beef5c02de160a2632960dca1aa8934598))
-- Adopt settings page and section primitives on account and cluster pages ([0e109f4](https://github.com/sislelabs/kuso/commit/0e109f44784d3c9fc26f63973c7925f9e45efd3e))
-- Show the health success state once ([af2523d](https://github.com/sislelabs/kuso/commit/af2523db8024ea4f3115dbdd1c5d0a1f8a6bcc64))
-- Render release notes as Markdown on the updates page ([4752d0f](https://github.com/sislelabs/kuso/commit/4752d0f5199c4e7b9dab7bcea1010b164a3a5405))
-- Show usernames and avatars in the audit log instead of user ids ([f5712fc](https://github.com/sislelabs/kuso/commit/f5712fc2de1fe8665e39d21761674ac58c3e2f8a))
-- Rebuild the users page as a responsive table with resolved invite authors ([0e35d28](https://github.com/sislelabs/kuso/commit/0e35d283da0e34d00cbf45d38b6693aadf08d9a7))
-- Move cluster config onto settings sections with stacked fields ([d02deae](https://github.com/sislelabs/kuso/commit/d02deae8afa159cdf0f6e8ae33fcdb89ba12a691))
-- Resolve user ids to usernames via a shared user directory hook ([5622e64](https://github.com/sislelabs/kuso/commit/5622e64dae45b70abe69708e4ea1ea341481561f))
-- Rework canvas nodes, badges, legend, shortcuts and layout reset ([17d3970](https://github.com/sislelabs/kuso/commit/17d397074b9c0959c43311f88feafbe8446d42db))
-- Derive one status per service, addon and cron node ([71a7678](https://github.com/sislelabs/kuso/commit/71a7678aa5419bfdc15b2c1de0effbebfbc118ff))
-- Redesign marketplace and deploy dialog around an explicit project choice ([8be2ee7](https://github.com/sislelabs/kuso/commit/8be2ee7ac08a8168e9f1a09558817e64d46e0393))
-- Polish welcome guide typography ([7f46ac0](https://github.com/sislelabs/kuso/commit/7f46ac0e5dd4ddc220fc1432f482603d8d08c1b7))
-- Rework projects list: search, status filter, one health status per card ([45da336](https://github.com/sislelabs/kuso/commit/45da336de1da6aaf59b6e4a9f65c26efa0916c18))
-- Lead the new-project page with importing a Git repository ([47ca3fb](https://github.com/sislelabs/kuso/commit/47ca3fbedc9249f193dcb0cda4fe8ce4653d53e0))
-- Restructure add-service into source, configure, variables and deploy steps ([d5360be](https://github.com/sislelabs/kuso/commit/d5360be653fc3945b47c50988700b2c0105f578d))
-- Rebuild the command palette as a global, nested index ([3ff78a4](https://github.com/sislelabs/kuso/commit/3ff78a48eb1c0fefe02af9f3cee65067068b7800))
-- Tidy the Kubernetes events table and uptime badge ([161cd8c](https://github.com/sislelabs/kuso/commit/161cd8c8d09d73ffaec0ee147c78512a43868251))
-- Show stack traces, history and events in the Errors tab ([e0d1682](https://github.com/sislelabs/kuso/commit/e0d1682a8e8322d5e32dbdd2429539ad4f59cc52))
-- Chart service metrics as time series with deploy markers ([ede5018](https://github.com/sislelabs/kuso/commit/ede501802e9118ca7730fcdb1e927935e369660d))
-- Rebuild the logs view as one live-plus-history viewer ([0843900](https://github.com/sislelabs/kuso/commit/084390059cb07a948dc306f63666a59b0ffe76e9))
-- Stamp live log frames with kubelet timestamps ([0080c89](https://github.com/sislelabs/kuso/commit/0080c89b4b4a0c7f84e001437d27750d20017717))
-- Make overlay tabs accessible ARIA tabs with overflow and g-chords ([6a3d0b8](https://github.com/sislelabs/kuso/commit/6a3d0b82b306fb36bb6e23053f2beeedaa9f8e4e))
-- Redesign the deployments tab around a single live deployment card ([5141aa5](https://github.com/sislelabs/kuso/commit/5141aa5bc8e0b482ab4e658f0c02fdb1d8e40004))
-- Raise overlay text to the 12px floor and use semantic colour tokens ([c252cf5](https://github.com/sislelabs/kuso/commit/c252cf55b41ffafcf375685fd7c858c58c39968f))
-- Show a Settings crumb on the settings root and fit the range picker to its content ([35acab2](https://github.com/sislelabs/kuso/commit/35acab2f408b4e5b412e2bea362a6659306fca7b))
-- Polish sign-in, 404, error and awaiting-access pages ([1ae8562](https://github.com/sislelabs/kuso/commit/1ae8562b8212e4e9ee460f73f808e68bcb5976b6))
-- Make the global chrome responsive and keyboard-first ([b343f6f](https://github.com/sislelabs/kuso/commit/b343f6fac7ce1058991642efeaaf7781fbfbf004))
-- Rebuild theme tokens for AA contrast and one accent hue ([a98a312](https://github.com/sislelabs/kuso/commit/a98a312659022608a8405a874b48c33a0a241d5a))
+- Keep addon images current: scan, pre-pull and roll newer builds of their tag ([4c65b56](https://github.com/sislelabs/kuso/commit/4c65b56ed0dafb2ae67a0ccd5ab46802ccbc8d79))
+- Let a second sandbox run beside another and pin its traefik chart ([995121f](https://github.com/sislelabs/kuso/commit/995121f1c66907a65cd6931052a909f454913cd5))
+- Delete orphaned registry repos by default ([e8a50cc](https://github.com/sislelabs/kuso/commit/e8a50cc4ab6dc580c2e965fb1707545c952bb798))
+- Show the environment selector in the phone header ([77ef2e2](https://github.com/sislelabs/kuso/commit/77ef2e270a76eb878f386dda11b6664e2eabb1b0))
+- Say a reviewed source change deploys through its build ([8f72595](https://github.com/sislelabs/kuso/commit/8f72595a99d01479781859858ac3899bc04e83b4))
+- Name a cordoned node and an early-closed build log stream ([d03247b](https://github.com/sislelabs/kuso/commit/d03247b3946d6e7381fe1dbbbab389d2ef7d4fdc))
+- Match the Deploy settings to what pushes actually do ([4041da2](https://github.com/sislelabs/kuso/commit/4041da27b946ef90987a9973e2d565b19a44671c))
+- Count nginx [emerg], [alert] and [crit] lines as errors ([ed4a51d](https://github.com/sislelabs/kuso/commit/ed4a51df60f98bde11b14c647b91c92ea99c43de))
+- Stop "Applying changes" lingering after a rollout finishes ([df5f913](https://github.com/sislelabs/kuso/commit/df5f9132adb82628685286a0d159345c6542a598))
+- Flag builds that never became ready as rollback targets ([feba6c8](https://github.com/sislelabs/kuso/commit/feba6c87b9fba87ee473e89d83dca774e19f8d45))
+- Clear crash and alert notifications once they recover ([8d3d391](https://github.com/sislelabs/kuso/commit/8d3d3915ba743c7449bba5b053c25ef11fb28350))
+- Block invalid ports and promise the real URL on image deploys ([5c74d32](https://github.com/sislelabs/kuso/commit/5c74d32ee731590a7a9dd17a20901fdb88027779))
+- Say why a build that can't start is stuck ([9238281](https://github.com/sislelabs/kuso/commit/923828177bac465fd4e6e27797f7c6d6ebdf19ac))
+- Build when a reviewed change touches the service's source ([49c0713](https://github.com/sislelabs/kuso/commit/49c07131853e2129bd297ae59bb810c858b11b5c))
+- Scope service history to the live service's lifetime ([a2edf9e](https://github.com/sislelabs/kuso/commit/a2edf9e7c5a25b23d99eec421828f93030009f56))
+- Link failed-cron notifications to the service's full page ([000422d](https://github.com/sislelabs/kuso/commit/000422d3a14e1bd154d53c9de258601ac5852e68))
+- Point the Errors failure-state test at the panel's query ([4243bf6](https://github.com/sislelabs/kuso/commit/4243bf67a5594670a4186a368959c058e2e0f718))
+- Say how often an alert rule notifies and give Off its own shape ([d606826](https://github.com/sislelabs/kuso/commit/d60682615501c542e1d2abb0452b78af78636cc2))
+- Open log lines from the keyboard, wrap by default and say Streaming ([3da8cb7](https://github.com/sislelabs/kuso/commit/3da8cb7179a199280b8afaf197fcb31bdd0bce60))
+- Name the metrics error card 5xx responses and draw sparse samples as stems ([ed0a25f](https://github.com/sislelabs/kuso/commit/ed0a25f6dd1ddd21201f9d996739e84a093659e9))
+- Make Discord alert cards quiet and readable ([4308aa2](https://github.com/sislelabs/kuso/commit/4308aa265f966046e02d6e1db0516156efcf15b1))
+- Link notifications to the service's full page ([8c43eea](https://github.com/sislelabs/kuso/commit/8c43eea74c84f8613f22ff5154b5258b8315cc62))
+- Count an alert's all-clear as recovery, not attention ([c7da194](https://github.com/sislelabs/kuso/commit/c7da194d2647b9fb88d46cded1d527ae27aa79f9))
+- Say why the traffic charts are empty ([67c6838](https://github.com/sislelabs/kuso/commit/67c683806fefc4d5443e15fb52989f2a62fa1976))
+- Keep an error chain open until logship has stored all of it ([707842a](https://github.com/sislelabs/kuso/commit/707842ade2ab414f70eefcdbc1df78dbe3a9c48c))
+- Land Change branch on the Branch field, focused and highlighted ([8b374fd](https://github.com/sislelabs/kuso/commit/8b374fd0d630229f80e40a3d8fe0946c627ed493))
+- Put every marketplace icon on the same tile ([4837eae](https://github.com/sislelabs/kuso/commit/4837eae2a47c2a989a7c3fdf014d4fb3c83dbe8a))
+- Give set-up teams a next-steps checklist on the welcome page ([4773259](https://github.com/sislelabs/kuso/commit/4773259e8a8b35489b78f7a77204b679bc4fa6df))
+- Lead settings with missing backup coverage and trim the long Cluster group ([72864e4](https://github.com/sislelabs/kuso/commit/72864e45976db929d4c00b12fe58306310c23047))
+- Log in to private registries and explain runtime limits in the image forms ([95a95b5](https://github.com/sislelabs/kuso/commit/95a95b58936f7115f2530895c619a2ebec7cfb5e))
+- Explain a rejected variable name on Enter and put the pooler note on its group ([9244bdd](https://github.com/sislelabs/kuso/commit/9244bdd077512657be7b84b778a30a0bb180ff02))
+- Keep the focused field clear of the staged bar and announce its count ([b16e1d6](https://github.com/sislelabs/kuso/commit/b16e1d66a73fd0c19350be1cc21b433c840ac052))
+- Say how each settings card commits and land search on the field ([b251176](https://github.com/sislelabs/kuso/commit/b251176aa0ca4a537589346c341e126d71d724a6))
+- Show Reverting in the health banner while a revert is in flight ([881779e](https://github.com/sislelabs/kuso/commit/881779ed9d6220f7a662341a62c944e3c92c3420))
+- Check the registry for an image tag before deploying it ([a8074b8](https://github.com/sislelabs/kuso/commit/a8074b886344828ca5e4ec908928308b25bd9042))
+- Lead a failing rollout with Revert and show why it crashes ([3dc5cb1](https://github.com/sislelabs/kuso/commit/3dc5cb1da4952e0681f9fdb4ec5f653460e7840d))
+- State a build failure once and merge repeated pod events ([903db2e](https://github.com/sislelabs/kuso/commit/903db2ebd7295bf06f22ce123227fd508af16c79))
+- Report why a service's container keeps crashing ([a902875](https://github.com/sislelabs/kuso/commit/a9028754630bcdfc7ff917c1b27d86f0ffb1d874))
+- Shorten the full-page toast for Settings and Logs ([6ba3476](https://github.com/sislelabs/kuso/commit/6ba3476ea5a66056c19f18448d864775e8df2d0c))
+- Align the peek and full page and open Settings and Logs in the page ([5a64b70](https://github.com/sislelabs/kuso/commit/5a64b7086c0ad03fff66b9dafbfd49f176e38bd9))
+- Label uptime coverage as uptime ([b38fcf1](https://github.com/sislelabs/kuso/commit/b38fcf19a09c3fd58dc49a416d766f4968580e64))
+- List cron jobs in the resource rail and the phone project view ([a21b200](https://github.com/sislelabs/kuso/commit/a21b2004284e559ae16380e427bd13d659a5a4be))
+- Make canvas cards say what they are and what failed ([7309e3f](https://github.com/sislelabs/kuso/commit/7309e3f6aa288374ec1153d055ded7abb30ef4a6))
+- Route canvas edges through their own ports and keep the opened node in view ([efa0751](https://github.com/sislelabs/kuso/commit/efa075129b839c6ca6cd26458549184c7ef6f88c))
+- Check status-chip text contrast and tint the locked delete button red ([1b0d574](https://github.com/sislelabs/kuso/commit/1b0d574797a6c9256d39f3b897553cf274eeb892))
+- Show the missing GitHub App notice once per project ([659716b](https://github.com/sislelabs/kuso/commit/659716b551c0650d4f0b0d3b9df3cebeacc05171))
+- Tie settings copy to what the cluster and form actually do ([6e7b0c1](https://github.com/sislelabs/kuso/commit/6e7b0c161e3bb887445db8e9bfa2c42707a898ea))
+- Count staged changes the way the review lists them ([41e52a5](https://github.com/sislelabs/kuso/commit/41e52a506e69fc97caf388dd18547044ebfe5288))
+- Ask which addons a new service connects to ([46c7116](https://github.com/sislelabs/kuso/commit/46c7116a0e6be99df44c0eb8e8f6a4316c336873))
+- Count failing services next to uptime coverage in the project strip ([8b23de4](https://github.com/sislelabs/kuso/commit/8b23de4b969351c3a86279310c0fc0a6a59e9997))
+- Follow rollouts in deploy feedback and lead failures with their fix ([f5bea0f](https://github.com/sislelabs/kuso/commit/f5bea0f811f78b11d46bd0f4d99df37e4a943f8d))
+- Mark never-ran tags inside folded image switches ([4828444](https://github.com/sislelabs/kuso/commit/482844491cd96bbe5e83083b7b07ada3a639c1fd))
+- Count every log line in one level bucket and offer Load older in history ([535877c](https://github.com/sislelabs/kuso/commit/535877c6695975443e40cec88bb16087a78a7ae7))
+- Edit alert rules in place and send a test notification ([53088b2](https://github.com/sislelabs/kuso/commit/53088b2f53157b5a906e95136c669d0ea711aaf6))
+- Resolve error groups and filter errors since the current deploy ([b127404](https://github.com/sislelabs/kuso/commit/b1274040acf2338d57e99a194a98db04c8a139f3))
+- Locate the failure line in the shown build log and link to it ([32b5393](https://github.com/sislelabs/kuso/commit/32b5393ca16bbad1e3e293ecb892dfe9fc80382a))
+- Roll back image releases in the viewed environment and mark never-ran tags ([7dba724](https://github.com/sislelabs/kuso/commit/7dba724d055ec589e6d56ec4fd95261d6a662b52))
+- Return only a delivery category from alert test sends ([7d3ad56](https://github.com/sislelabs/kuso/commit/7d3ad56b994eefdd378228d40db6c5e8865ef6c5))
+- Edit alert rules and send a test notification for one ([ddaca0a](https://github.com/sislelabs/kuso/commit/ddaca0aeccef22d9809063bbc2dedbc225e9c309))
+- Group nginx-style errors stably and let error groups be resolved ([2ac8fe4](https://github.com/sislelabs/kuso/commit/2ac8fe44eb165f067050a074941b26f19e4a56c6))
+- Roll an image service back in one environment and record which images went live ([48647bc](https://github.com/sislelabs/kuso/commit/48647bcd787e960a6734efe11ea8d06dfbeaec93))
+- Match the fatal-error page's muted text to the new tertiary colour ([28f8d13](https://github.com/sislelabs/kuso/commit/28f8d139c2ba2a03c50cf089085ec5c3e577e189))
+- Leave enough room for the addon status row and CVE chip ([d4082b5](https://github.com/sislelabs/kuso/commit/d4082b5c2a5014f2994b5d848fe4e75750dd4c25))
+- Announce rollout state changes and make header actions one tab stop ([d599252](https://github.com/sislelabs/kuso/commit/d599252c67bd9718d34ebc6ef14510f83762c9d6))
+- Show a chevron on clipped tab strips and start phone logs unwrapped ([07a2815](https://github.com/sislelabs/kuso/commit/07a28153157ecaf8a7801ff47900b6a168deffa9))
+- Shorten the errors-unavailable notice ([b471f46](https://github.com/sislelabs/kuso/commit/b471f4654d17592210601b7620d2db88cb9cb904))
+- Widen addon cards for the CVE chip on the status row ([f96736d](https://github.com/sislelabs/kuso/commit/f96736da95abc05fb14edecda0cf6ec5d0dc1e8e))
+- Align full-page workspace content with the header grid ([88f8352](https://github.com/sislelabs/kuso/commit/88f83528b2657105e65f1aeb623d241a2eec9ed4))
+- Say errors are unavailable once per page and summarise folded project groups ([9742729](https://github.com/sislelabs/kuso/commit/9742729f2e93d8abe7b8fabac3849f6a68cfbad2))
+- Fit canvas card names and show a one-line cause on failing cards ([7490cc1](https://github.com/sislelabs/kuso/commit/7490cc109acbeedd1b001de880566cb94f9c3762))
+- Raise tertiary text contrast for small meta text ([3ab0ab3](https://github.com/sislelabs/kuso/commit/3ab0ab3ad8f57890e7a4a16505da6f6280634331))
+- Drop the rollout_failing cause that repeated the server detail ([ecb0e85](https://github.com/sislelabs/kuso/commit/ecb0e85520931b8e21c4d004448d0a79bcd2d438))
+- Say Not deployed for a never-deployed uptime check and flag missing error summaries ([0979224](https://github.com/sislelabs/kuso/commit/0979224619dc1b6fe064ce43996d8f0675f49404))
+- Show failing rollouts with a revert, rollout outcomes on config changes and folded image flip-flops ([47348fa](https://github.com/sislelabs/kuso/commit/47348fa487c2c15c307e10d60cd0cc27c6ad71c5))
+- Derive every service status and count from one selector, including rollout_failing ([d36f07d](https://github.com/sislelabs/kuso/commit/d36f07da58e2c740897ceb71e44fc0fdcfaabb9e))
+- Record which revision a revert replayed ([4f0a4ff](https://github.com/sislelabs/kuso/commit/4f0a4ff4c9a62f054ede7cc16c13560d6a9261c1))
+- Ignore finished pods in drift and send each pod's image reference ([1b712f3](https://github.com/sislelabs/kuso/commit/1b712f3cfff40e6a3c15dda0783528e421ed9697))
+- Call a failed build of a deleted service branch a failure with a fix, not a non-event ([f3929ab](https://github.com/sislelabs/kuso/commit/f3929aba0516076558645fa31b8bf82c3236e6dd))
+- Report a rollout whose new pods fail while the old version serves as rollout_failing ([3676e16](https://github.com/sislelabs/kuso/commit/3676e164853d4cb575e75d558218e72d07ae7230))
+- Land newly created services and addon fix links on their full pages ([42d8766](https://github.com/sislelabs/kuso/commit/42d8766e0c6987d9fd3e562fb526d52a275399c2))
+- Make the typed-name gated confirm button look locked, not broken ([8b6ecee](https://github.com/sislelabs/kuso/commit/8b6eceecb79d7fe39c2c3890c9ce26eb7b5d07dc))
+- Count unlevelled log lines as other and give continuations their head's time ([92324c6](https://github.com/sislelabs/kuso/commit/92324c60c40a5e0bda2ae251891a25e44a57d9b1))
+- Show exact tab counts and scrollable tab chips on phones ([dcf46c3](https://github.com/sislelabs/kuso/commit/dcf46c3a36a0f35c5320085bd9a1ae844692da17))
+- Land marketplace deploys on the canonical service page ([a9dc4ba](https://github.com/sislelabs/kuso/commit/a9dc4ba51629351a5d48c9b29a31f0576d0ea027))
+- Keep one remembered, resizable peek width across tabs ([e84fee6](https://github.com/sislelabs/kuso/commit/e84fee6af011122208a3d791949a7841ee58880a))
+- Read every service status from one selector and fold the problem banner into the health strip ([3947825](https://github.com/sislelabs/kuso/commit/394782563f985c3e8a9911dc6ed985b76f570ba6))
+- Open the alert rule dialog in place from a service's Alerts card ([fbb190b](https://github.com/sislelabs/kuso/commit/fbb190b90207706afdf9c44ec1d02a525a5881e5))
+- Block adding a domain another ingress already serves ([fab6e75](https://github.com/sislelabs/kuso/commit/fab6e7518f17a764291772b4106e989ed5dc8daa))
+- Grey out empty pooler keys in the reference picker and focus an inserted reference ([97ec522](https://github.com/sislelabs/kuso/commit/97ec522d757de5ce44c67bc9aab216ea71da5176))
+- Keep the staged-changes bar off content and above the mobile nav ([77d8c0e](https://github.com/sislelabs/kuso/commit/77d8c0e3a734abc46fe370970706b06edc2a3982))
+- Show the last health check test in the deploy review and confirm a failed one ([d3e5e5a](https://github.com/sislelabs/kuso/commit/d3e5e5a082374b486572a5ec5703f70babd5edc1))
+- Split pasted image references into repository and tag and require a tag ([c243a51](https://github.com/sislelabs/kuso/commit/c243a5167eabc46cc5d1c3ac78a4bd89143637a7))
+- Mount the staged-changes bar on the canvas and full pages and mark staged services on the canvas ([16aa8ee](https://github.com/sislelabs/kuso/commit/16aa8ee4287d61d36acf584c80d91ff9f53588b1))
+- Underline active tabs in the accent and open notification targets as full pages ([7afb0fc](https://github.com/sislelabs/kuso/commit/7afb0fc11d8cbbbc9a1b327a68bd171845d8ec79))
+- Show a not-found state for a service link that no longer resolves ([e180a9b](https://github.com/sislelabs/kuso/commit/e180a9be00715f5e2bd2be9563f7ca518120b71e))
+- Open the full page from the canvas, the palette and phones ([fc9784c](https://github.com/sislelabs/kuso/commit/fc9784c2e846bfafe55e1af0ebc6089d04efcfbe))
+- Split the service and addon overlays into workspaces a peek or a page can host ([3b05c51](https://github.com/sislelabs/kuso/commit/3b05c515ec4f92a68b9eddc16ab471432c644f5c))
+- Open sign-in on a canvas preview and carry the card recipe to projects and empty states ([b5266ab](https://github.com/sislelabs/kuso/commit/b5266ab5fc1d459076ef4db3d539ad7d645faa6b))
+- Draw the canvas as drafting paper with lit node cards and a status rail ([fb5466a](https://github.com/sislelabs/kuso/commit/fb5466abc908f712962331117e276bfed5b63cc0))
+- Give kuso a display face, a sharper indigo accent and lit surfaces ([98cab81](https://github.com/sislelabs/kuso/commit/98cab810b96fef2a50653fadd2af8e4e644e8d53))
+- Say deploying, not saving, in the settings card notes ([854710a](https://github.com/sislelabs/kuso/commit/854710a02c1c40b03de4d011598693776624bcb5))
+- Settle the variables editor once a deploy lands and only mask secret-looking staged values ([24dc1fd](https://github.com/sislelabs/kuso/commit/24dc1fdfcb21ad41c8cc04a2159521557e1b199d))
+- Stage variable edits and deploy them with the settings ([fe900fc](https://github.com/sislelabs/kuso/commit/fe900fc5c2f688d00dfbf7201212ec7433b167d0))
+- Stage service settings edits instead of saving each card ([83d84c6](https://github.com/sislelabs/kuso/commit/83d84c601be187fb60f9e7155688c065aafc19fa))
+- Record the staged-changes note in the audit log ([4e0b4d0](https://github.com/sislelabs/kuso/commit/4e0b4d04f4339e0759a5dab5b0392b409065fe70))
+- Apply a service's staged changes as one env write so pods roll once ([b3e98a5](https://github.com/sislelabs/kuso/commit/b3e98a5a19c5525964d43b7c88a23594635859f1))
+- Show what a settings change touched in deploy history and drop the unused trigger chip ([0e85ce2](https://github.com/sislelabs/kuso/commit/0e85ce262d53a80e79e76aeeece2908523d0b5d9))
+- Show the auto-deploy pause even when the GitHub App is not set up ([c12e4fa](https://github.com/sislelabs/kuso/commit/c12e4fa86f478687de3e7708165056800ea23e31))
+- Hide notifications for deleted services and add a project feed filter ([a85fc38](https://github.com/sislelabs/kuso/commit/a85fc3864b18c5337acafaa86e254618bd7e5dc9))
+- Rework the alert rule form and status dots ([0ccbe96](https://github.com/sislelabs/kuso/commit/0ccbe963a7d8580ab6f810fad260e45c3142110e))
+- Offer Retry when a stored build log fails to load transiently ([b1a8f08](https://github.com/sislelabs/kuso/commit/b1a8f086ed046c25188eca49ae95da37d59637d5))
+- Show build triggers as muted text and drop build time on rollbacks ([4ce18d0](https://github.com/sislelabs/kuso/commit/4ce18d0166ad6c9e12a199efa000a5b665fd5acc))
+- Reclassify old generic build failures from their archived log ([0a38e51](https://github.com/sislelabs/kuso/commit/0a38e51712cc973e93e6eaa7e03aee5047af61cd))
+- Give image services a release history with one-click rollback ([477bc5b](https://github.com/sislelabs/kuso/commit/477bc5b3cac494362dc16cf9a1fca1f03c22ce3b))
+- Hold the overlay on Keep editing, size log tools for touch and make Stop copy honest everywhere ([8c4fc36](https://github.com/sislelabs/kuso/commit/8c4fc36ff327a6969a5f8b560000cbbae1a45a2b))
+- Tighten the never-deployed banner, widen Logs and Settings at 1440 and use the live URL on Deployments ([3d8a234](https://github.com/sislelabs/kuso/commit/3d8a234a6367a3e005804ba845d5b7b2f92d572a))
+- Edit usage cost rates in a small form instead of the raw Kuso spec ([6531103](https://github.com/sislelabs/kuso/commit/6531103a25fb7d3ac13bb7cb91a9a7add36f6bd8))
+- Lead the Backups page with coverage and overdue counts and point fixes at S3 first ([1f5da76](https://github.com/sislelabs/kuso/commit/1f5da76241cfd18dbd6b00cb1fd4218cd7ace8fd))
+- Render addon-injected variables and addon references as the same chip ([0196fb2](https://github.com/sislelabs/kuso/commit/0196fb2edd2e3f887a002f3b5af8a1256b6ad3b6))
+- Give phones a section picker and separate health tap targets, and fix overlay tab and scale input names ([1ee453d](https://github.com/sislelabs/kuso/commit/1ee453dec41ec5aa8dab347be10ba1d866129bd3))
+- Open the Errors tab on the overlay's environment with an All environments option ([880168a](https://github.com/sislelabs/kuso/commit/880168a56b25b1acbed008b9a5a678d322501598))
+- Drive never-deployed services from one first-run state and fit Stop and worker copy to ingress ([37d38a2](https://github.com/sislelabs/kuso/commit/37d38a2bb0b3d38549fcb4c05f75a91bc22f2056))
+- Call the uptime ping Uptime, keeping Health check for the pod probe ([ab0ed83](https://github.com/sislelabs/kuso/commit/ab0ed8378fbc9e8c3841b5097c5f6f263eeb3f55))
+- Say which environments each settings card and the variable list apply to ([d18be79](https://github.com/sislelabs/kuso/commit/d18be79bb45f1694cd4adc5692d0bc02c588f5f1))
+- Guard every overlay exit with one unsaved-changes dialog and remember Expand per tab ([bcdb116](https://github.com/sislelabs/kuso/commit/bcdb11658a07b9aa6615f22dc94906989ca36651))
+- Tighten the image form, template logos and mobile alert error copy after a look at 1440 and 390 ([ca7eaf3](https://github.com/sislelabs/kuso/commit/ca7eaf3d63f3b6e6f50c56e840b60d1418c19059))
+- Treat container-prefixed kubelet notes as collector notes ([7829fd6](https://github.com/sislelabs/kuso/commit/7829fd6e368dd63ec168877fb734212f1040f246))
+- Name the timezone on cron schedules and custom log ranges ([ac18e03](https://github.com/sislelabs/kuso/commit/ac18e03f648f18e480d3356e1fb2e8ef27954f5f))
+- Collapse mobile recent alerts to a counted line with an error state and a server-side project filter ([c777e49](https://github.com/sislelabs/kuso/commit/c777e49c5fb87fa5ea4f3aed3dcfd51fd33fb552))
+- Order the log buffer by time, move collector notes to their own strip and drop duplicate timestamps ([3b44ce9](https://github.com/sislelabs/kuso/commit/3b44ce978ce0b60ca56acf1188a03ee89497a155))
+- Sort the project list view and mobile cards by status severity, then name ([547cc80](https://github.com/sislelabs/kuso/commit/547cc807dd849aa704603fbc222d741c3e22b947))
+- Count failing and stuck services in the project headline, not just uptime checks ([9a0fd85](https://github.com/sislelabs/kuso/commit/9a0fd85752c66246f4fe8ae62fa824d350f8ca35))
+- Open projects and services from the palette on Enter, drill into actions with → or Tab ([a24c8c9](https://github.com/sislelabs/kuso/commit/a24c8c96d5ab9701eac0b45b5e3beff987211ceb))
+- Show the same live URL on the canvas menu, palette and first-deploy checklist ([34e5cff](https://github.com/sislelabs/kuso/commit/34e5cff6d8fcea5962837309a893ede63b233dd0))
+- Keep canvas service names whole: badges get their own row and cards widen for long names ([df42326](https://github.com/sislelabs/kuso/commit/df42326b9eb1135204ba655d37f3a2e8e7c594c6))
+- Keep the stuck image-pull reason stable across kubelet retries and drop the redundant rollout chip ([e31d135](https://github.com/sislelabs/kuso/commit/e31d1355c7deee6b20c4d9525e9610eb59ac0c01))
+- Match the pod events section to the server's event shape ([6c3a91d](https://github.com/sislelabs/kuso/commit/6c3a91d4f70a5d805abcdff4d87a079e26939949))
+- Count project card health with the Health page's buckets ([4781727](https://github.com/sislelabs/kuso/commit/47817274bca86720ccd4af634c04bbc73d5370a4))
+- Read addon health from the server rollup in the addon overlay ([97a45a1](https://github.com/sislelabs/kuso/commit/97a45a197977a74705fd40127009689e0c65c7d0))
+- Show Stuck with its reason in the overlay header and canvas card ([2d4a13b](https://github.com/sislelabs/kuso/commit/2d4a13bfeae1e9da7aaafa429c3467f0d9a13267))
+- Count only current pods in instance and replica counts ([37d3ddb](https://github.com/sislelabs/kuso/commit/37d3ddb9d32c452cefa1dab95dadca581731f7b5))
+- Keep env state details from repeating the state ([d37085b](https://github.com/sislelabs/kuso/commit/d37085bf7bc081ff0f633795cfa4cb8a2f98bcde))
+- Read stuck and addon pod readiness from the server everywhere ([f6d8ce9](https://github.com/sislelabs/kuso/commit/f6d8ce98f7c7494fa8d14d18df5183047efcd4b3))
+- Mark the kubelet's missing-container-logs line as a warning ([642bbde](https://github.com/sislelabs/kuso/commit/642bbdeabb4a8e88023b9f67df56a69d9d1dae0c))
+- Expose node pressure conditions in the node list ([449bb94](https://github.com/sislelabs/kuso/commit/449bb9499b013774cb8d11dee958e5a789e2a6ee))
+- Fold pod readiness into the addon list status ([466b110](https://github.com/sislelabs/kuso/commit/466b110bc4e79b83f509dd9315b554cca768d3d1))
+- Report stuck rollouts, current pods and pod events for services ([74aaefd](https://github.com/sislelabs/kuso/commit/74aaefda9959edb4aeefdb70059c6f1f5fd14272))
+- Show the same live domain, version label and calm rollback chip across canvas and overlay ([87aee8f](https://github.com/sislelabs/kuso/commit/87aee8ff794eaaf523f7a1983dc46d46d13d04d8))
+- Tidy the overlay on phones and colour Deploying like everywhere else ([5dccb6d](https://github.com/sislelabs/kuso/commit/5dccb6de8b2a41e02d3d5205bf22fbee80ba884a))
+- Stop repeating the failure cause and name addon versions one way ([0170953](https://github.com/sislelabs/kuso/commit/0170953d41ddb50fe500bbb17046d1d958ea0507))
+- Show the exact DNS record to create when a custom domain is added ([0a5860e](https://github.com/sislelabs/kuso/commit/0a5860e0e675ab9c37251f19a274d4478dbcc338))
+- Flag env references an addon doesn't provide and offer the fix ([c6df06e](https://github.com/sislelabs/kuso/commit/c6df06ecad25f7cb2c5f0102468c912c1f31604e))
+- List a service's alert rules in its settings and keep New alert scoped to it ([fb5a913](https://github.com/sislelabs/kuso/commit/fb5a913a8b647347c8b470cba29744d122ccfaec))
+- Show the service's pod events inline on Deployments ([d310210](https://github.com/sislelabs/kuso/commit/d310210e3dc25e4242c83d78eaf3ba752becdb76))
+- Show an image service's image and tag under Source and link the banner to them ([c9ef03f](https://github.com/sislelabs/kuso/commit/c9ef03f9beb23d8932251c211718bae813a9ac7b))
+- Make empty metrics one line and name sampling gaps instead of counting samples ([0f7fe39](https://github.com/sislelabs/kuso/commit/0f7fe39dfc69077bf4fc83769fdbc8ce3282f35c))
+- Keep the service header steady and hide actions a fresh service can't take ([f243958](https://github.com/sislelabs/kuso/commit/f243958f74fdacabcd3b9f87e123d14359b55fbe))
+- Title builds by commit subject and show rollbacks as neutral, pinned events ([3cac362](https://github.com/sislelabs/kuso/commit/3cac362e40fc874bfb8dcfaa38f38e9c410a8750))
+- Mark date changes in logs, say in view on level chips, keep a compact clock on phones ([1577c94](https://github.com/sislelabs/kuso/commit/1577c94f625cd94df7fe7bcc1404a319f1405d1e))
+- Collapse repeated mobile alerts and wrap their titles ([82bf011](https://github.com/sislelabs/kuso/commit/82bf011d6f9b54f881c1ba526abeeca241bd273a))
+- Resolve a service's shown URL the same way on cards, canvas and list ([aafcf83](https://github.com/sislelabs/kuso/commit/aafcf83218cb0e61929ba43768d934ea0169cfdb))
+- Show node pressure on the nodes page and nav, dedupe roles and time out the package check ([3d42d9f](https://github.com/sislelabs/kuso/commit/3d42d9f9fc9fb2ea7c035f7b54adedebc6f8156b))
+- Link failing health checks in the canvas strip to their service ([22eccdd](https://github.com/sislelabs/kuso/commit/22eccdd6ceaa685fb00b439ef656d73821988df4))
+- Spell out project card status as live-of-total with the shared status colours ([9da27f4](https://github.com/sislelabs/kuso/commit/9da27f4ca1f0f27f917e53d527ed57d9d2a6283d))
+- Teach the UI about live-build rollbacks, unreachable git hosts and disabled update checks ([73d83d8](https://github.com/sislelabs/kuso/commit/73d83d8741679be6320a084ad0053c28b707c9a4))
+- Give the canvas card's URL the full row ([d0d75a8](https://github.com/sislelabs/kuso/commit/d0d75a8187348ea67ec02b6f6c62591b3c238c1d))
+- Show the commit an env actually runs on the canvas ([ad586b5](https://github.com/sislelabs/kuso/commit/ad586b5135329213a9d69106555318c32ef7afcc))
+- Serve the running version even when update checks are off ([bd1310d](https://github.com/sislelabs/kuso/commit/bd1310d51a9519d075938830c503f509608a480f))
+- Show default alert thresholds and plain JSON for invites in the CLI ([f5f2a8c](https://github.com/sislelabs/kuso/commit/f5f2a8c0f75416dc8a3e214d8a12c0748b7b1817))
+- Classify clone failures that can't reach the git host ([fbdcde8](https://github.com/sislelabs/kuso/commit/fbdcde8b12ce7477164631977263eb1210f8a14e))
+- Keep a service's branch in kuso apply when repo is omitted ([d75bb38](https://github.com/sislelabs/kuso/commit/d75bb3833072603ead4f44973732c9250acfa23e))
+- Group errors that differ only in ids, timestamps or durations ([d866d5f](https://github.com/sislelabs/kuso/commit/d866d5fbfa05774c22c6d1cc4eb3d68b5a2a16c4))
+- Stamp a deploy time on image-runtime services ([7568189](https://github.com/sislelabs/kuso/commit/7568189905fa591dcbf12b1c6a74c3be0b8d6d54))
+- Stop drift reporting a rollout or port change that never lands ([b69759a](https://github.com/sislelabs/kuso/commit/b69759aa78a1ab65159514f40662f644ae83f5b2))
+- Roll fromService workers back with their source service ([5bb0d1f](https://github.com/sislelabs/kuso/commit/5bb0d1f116014e31bc6d65722934cfb16fa4fad5))
+- Render bell notifications through the shared humanizer ([59cf724](https://github.com/sislelabs/kuso/commit/59cf724c24a89c1013d2c748a2398a63a2712d28))
+- Show Degraded in the service header when replicas are short ([63a6f28](https://github.com/sislelabs/kuso/commit/63a6f28408fcbed91c862e5bfa74235153470e9c))
+- Show the new service's URL next to the create buttons ([ac6951d](https://github.com/sislelabs/kuso/commit/ac6951dec6a1d72c85148635e2487d5dc946fb3a))
+- Let the service panel expand to full width and remember it ([f287c62](https://github.com/sislelabs/kuso/commit/f287c62e992b512d2845e7c27aafaadbd6189ce5))
+- Scroll the shortcuts sheet on short windows and label panel shortcuts ([68dd47f](https://github.com/sislelabs/kuso/commit/68dd47fa655085dc4213857cb9b15a83d7e1ff8b))
+- Match the service header status to the canvas and flag slow rollouts ([e5d27b5](https://github.com/sislelabs/kuso/commit/e5d27b58bf81a18b21e78a873e0eaaf86c112eeb))
+- Show the DNS record table whenever a custom domain's record is wrong ([114247b](https://github.com/sislelabs/kuso/commit/114247bbae4766f65ccaba2f90727526d6faa744))
+- Pick the alert rule environment from the project's environments ([a67454e](https://github.com/sislelabs/kuso/commit/a67454e26e2121b24f826969de1f397b8ffc1506))
+- Title error groups without the log prefix and add Alert on this ([746635e](https://github.com/sislelabs/kuso/commit/746635ea05eb98779dc01885b6a0d5f41a44e4e8))
+- Order the replayed log backlog by time and flag plain-text ERROR lines ([e92efcc](https://github.com/sislelabs/kuso/commit/e92efcc8559525214bec1e3550f823f9c96dd12b))
+- Name the next step on failed first builds and block retries that can't succeed ([1007e46](https://github.com/sislelabs/kuso/commit/1007e469a195700b29ffe35375ab461fd29f4333))
+- Use short service names in cron labels and raise sub-12px text to 12px ([34797e4](https://github.com/sislelabs/kuso/commit/34797e4d7dfdcf0853b247d06d2bac97146283e0))
+- Give every disabled save and action button a reason ([f2b267c](https://github.com/sislelabs/kuso/commit/f2b267c1d07b0361a146fea4d576e61e69484100))
+- Fold overflowing overlay tabs into More on phones too ([f24ec1e](https://github.com/sislelabs/kuso/commit/f24ec1ef9210d32c36d6c498d01194f54e9c0cb5))
+- Name the failing channels in the delivery notice and label alert kinds ([e1ea764](https://github.com/sislelabs/kuso/commit/e1ea76426fd50fcf2fdaa178e7e000a97610ecd7))
+- Show audit entries as human actions with resolved user names ([76f73d9](https://github.com/sislelabs/kuso/commit/76f73d9328c60c3d0ddf138f51cb42243a4671b1))
+- Stack health strip values under a dotted label and grey out paused checks ([c6109f8](https://github.com/sislelabs/kuso/commit/c6109f8773a9c73fbedee7da0ab536eeb64d5134))
+- Keep the notification glyph regex lint-clean ([805d8de](https://github.com/sislelabs/kuso/commit/805d8dec720b3bad1001ac1105d5770c802ba8c4))
+- Fit the canvas to its content, show edge toggle state and open the list on narrow screens ([d4c4738](https://github.com/sislelabs/kuso/commit/d4c473881789224d7eeccd8222daf35314fbf57a))
+- Let health strip values wrap, fit the list view at 768 and name the env in Metrics ([8a04f12](https://github.com/sislelabs/kuso/commit/8a04f126274a8c657e1d10117f48384efee9d342))
+- Humanize notification text in the mobile incident view ([96cfe6e](https://github.com/sislelabs/kuso/commit/96cfe6e7181b5d57c35c9aa74c68266b9d936b2d))
+- Count only signed-in users as active and show the viewer as active now ([1176233](https://github.com/sislelabs/kuso/commit/1176233503ee629b2c549b8ba99a2ca81ec23bfe))
+- Show a project's auto domain while its custom domain isn't serving ([380535a](https://github.com/sislelabs/kuso/commit/380535aea777d8108e178022ad7bd2ab95346455))
+- Read uptime, replica counts and errors one way, scoped to the viewed env ([45ab857](https://github.com/sislelabs/kuso/commit/45ab85735a0e368ba77c686864d75a3f3b50d35d))
+- Format CPU one way across cards, canvas, metrics, usage and nodes ([cddc46e](https://github.com/sislelabs/kuso/commit/cddc46e412ccae68f8a1f9ab4876eb4606b8b057))
+- Mount the service health strip and show the addon's running version ([4ac17ff](https://github.com/sislelabs/kuso/commit/4ac17ffdaf2805d2c9cd28cbdef01cbda8b90751))
+- Underline the marketplace updates link so it reads as a link in light mode ([4a1648e](https://github.com/sislelabs/kuso/commit/4a1648ec1c34b49dfdfe0caebc2d5cd402f6e158))
+- Align detected-settings labels with and without a provenance marker ([570f6be](https://github.com/sislelabs/kuso/commit/570f6bed9daad55fe8f169b62be17611daf2f50c))
+- Put the repo owner filter beside the search and shorten ages on mobile ([64f45d6](https://github.com/sislelabs/kuso/commit/64f45d6535b533e1882cdaea6bc7f4f6fa4d0b9b))
+- Point admins at updates when the marketplace catalog is small ([ee73c6c](https://github.com/sislelabs/kuso/commit/ee73c6c5132986e00cb5f436847729a26148143d))
+- Open the welcome stepper on the first step not yet done ([c47e550](https://github.com/sislelabs/kuso/commit/c47e55022a58faeb4e0893cf0c8ef20fc9058ac4))
+- Stop claiming kuso read the repo when detection failed ([31628eb](https://github.com/sislelabs/kuso/commit/31628ebaa373a5b2d02d27d44f1140615b376805))
+- Sort the repo picker by last push with an owner filter ([ec719eb](https://github.com/sislelabs/kuso/commit/ec719eb3193638a425e0ed38ea93e6bc7e4aa3f1))
+- Return GitHub repos most recently pushed first with their push time ([b8ef9aa](https://github.com/sislelabs/kuso/commit/b8ef9aab7829288e8173884b144ed7d79839892c))
+- Restrict .env.example import to project editors ([a0a5633](https://github.com/sislelabs/kuso/commit/a0a5633587ca54d8ed666c7b425828634d8a46fb))
+- Import .env.example keys and label secret and empty addon rows ([db3e540](https://github.com/sislelabs/kuso/commit/db3e540eef0d23eefdca452a905e45eab2ce1eb9))
+- Mark the Domains card as applying changes immediately ([e2efb4c](https://github.com/sislelabs/kuso/commit/e2efb4ca9d73abe346b96074e3a1c36254e929ae))
+- Serve a service repo's .env.example keys for import ([77d08a9](https://github.com/sislelabs/kuso/commit/77d08a9d5b3fabb87eb91ae2f1bda59ba6e0aba0))
+- Name the keys a secret change touched in revision history ([320c1ad](https://github.com/sislelabs/kuso/commit/320c1adf5703ee772bd9664e00bcc88f58b930d4))
+- Open alert rules to project editors with project and service pickers ([2db6d1f](https://github.com/sislelabs/kuso/commit/2db6d1f06236fdb5ec9b6ab45360a6b4b8123edf))
+- Let project editors manage their project's alert rules ([c0ee90f](https://github.com/sislelabs/kuso/commit/c0ee90f6b747ba214b2bdd831e6014a1161f8bf9))
+- Expose an addon's running version from the pods response ([5cbc355](https://github.com/sislelabs/kuso/commit/5cbc355f457463e40bb727f2000dade435c57661))
+- Report the running image and version of an addon's datastore pod ([26a9335](https://github.com/sislelabs/kuso/commit/26a933556303bed4a7c0a58d023ca193519d4c8f))
+- List Alert rules for project members and stop promising marketplace apps the catalog may lack ([6b838e3](https://github.com/sislelabs/kuso/commit/6b838e383a3827c0e30395e6835eb62f6753721e))
+- Show a green dot for no failing backups with the coverage gap as an amber caveat ([4a2d114](https://github.com/sislelabs/kuso/commit/4a2d114e41d37fc556e24e7dfba9fc868f38e384))
+- Keep canvas badges on one row and read deploy age, domain and stats from project facts ([acc6ec7](https://github.com/sislelabs/kuso/commit/acc6ec740512c6498afd9794805c8897662a47d1))
+- Name addons like services in the overlay and offer the fix next to a blocked Back up now ([4918490](https://github.com/sislelabs/kuso/commit/4918490883b8302808a5fece64d0ef50a5e5b2ab))
+- Explain every disabled action and keep Save disabled until something changes ([657f08c](https://github.com/sislelabs/kuso/commit/657f08ca9e300307d2add2e6e6ad4c2906187e03))
+- Show scroll fades on mobile overlay tabs, pin the newest Rollback, honour reduced motion in scripted scrolls ([ed2c1f0](https://github.com/sislelabs/kuso/commit/ed2c1f097dab841f10845a91af2388b1653fcdc0))
+- Return focus to the canvas node or list row that opened an overlay ([46ffd25](https://github.com/sislelabs/kuso/commit/46ffd25f0b7033c41733f004e705e221728146ee))
+- Keep popover focus rings unclipped and dim the canvas less behind overlays ([224b7a0](https://github.com/sislelabs/kuso/commit/224b7a01d21137fffd75c48ac72b81b150da063e))
+- Mark bell notifications read only when opened or on Mark all read ([467a836](https://github.com/sislelabs/kuso/commit/467a836e2e490d9b7afbf69297fff10a7b83e0f3))
+- Use the scrim token for the cron dialog backdrop ([8075445](https://github.com/sislelabs/kuso/commit/80754457fb940711021a4fe4d90ff59fe6b3c285))
+- Pick the project's headline domain by base domain, apex and service name ([5c340ec](https://github.com/sislelabs/kuso/commit/5c340ec4026fb3bdf9f1782a7b25ecc71234048c))
+- Render every activity actor the same way and expand long messages in place ([502a0ae](https://github.com/sislelabs/kuso/commit/502a0ae16bcb4b505a22f25f3c6baf3d556ab9d5))
+- Count addon backups against one denominator and state the usage page's scope ([3e292fe](https://github.com/sislelabs/kuso/commit/3e292fe17b93bbf72c28a56db1eccd11bb1a8988))
+- Show last seen, an Invited state and only live invites as pending on the users page ([b615b07](https://github.com/sislelabs/kuso/commit/b615b0786063d64081871e55875ad98c09843b08))
+- Word missing-endpoint notices from the server's answer, not a version guess ([dcd5f56](https://github.com/sislelabs/kuso/commit/dcd5f565ef13f04395fd2d2674466b0d37f77b5a))
+- Show replayed log backlog without fabricated times and relate error-line counts to error groups ([6c0ef51](https://github.com/sislelabs/kuso/commit/6c0ef51543b68bc190ad70e076e0d611466a974c))
+- Store the user id, not the username, on terminal and port-forward audit rows ([fbd6c7f](https://github.com/sislelabs/kuso/commit/fbd6c7faab116939b3888b25a9c847a4f695d2da))
+- Record last sign-in for OAuth and invite logins and bump it on authenticated requests ([885460d](https://github.com/sislelabs/kuso/commit/885460d7a9c1c6134f015616ee22017883aaf5ac))
+- Group multi-line errors into one occurrence and hide old split groups ([0c074ea](https://github.com/sislelabs/kuso/commit/0c074ea4aa4c3ab407fd603374d4b71a4a1c96e1))
+- Describe marketplace deploy failures instead of showing the raw error ([6862d0c](https://github.com/sislelabs/kuso/commit/6862d0c2ef77f915a389eb45315777da188acb7b))
+- Gofmt Go files touched by the UI uplift ([5be1f4c](https://github.com/sislelabs/kuso/commit/5be1f4c5905d6b89e31c53d94799a0071db68246))
+- Keep the healthcheck blast radius and patch type in the shared modules ([929baa7](https://github.com/sislelabs/kuso/commit/929baa7a455fff98d68e3cc9a0fea1911591fe73))
+- Route raw error toasts through toastError ([4e81aff](https://github.com/sislelabs/kuso/commit/4e81affc1499e5f2ca0a793542f75cd93b5f972a))
+- Return GitHub's real status from detect-runtime ([1a2db8c](https://github.com/sislelabs/kuso/commit/1a2db8c53305779af771baaed9bed4a0faba9b21))
+- Explain repo URL read failures instead of showing the raw fetch error ([3830931](https://github.com/sislelabs/kuso/commit/3830931edcf9f32a0b74e9823a54f981d8a0838f))
+- Read every error badge from the shared project error summary ([ef910e5](https://github.com/sislelabs/kuso/commit/ef910e55ca3343d75a2337e331db339950abd021))
+- Offer a Skip to canvas link on the project canvas ([a912f8c](https://github.com/sislelabs/kuso/commit/a912f8c0f1ade946cdfad1a93e954b1ab4cbcb65))
+- Rank a service named like the query above variables and actions ([098561b](https://github.com/sislelabs/kuso/commit/098561bd4b31557874512ea68cf5a7b81dbf1626))
+- Use one chevron on new-project option cards and tighten marketplace cards ([75983ef](https://github.com/sislelabs/kuso/commit/75983efeee88f230c4b4e04e0bb8f6ee28d42bbe))
+- Track a project's first URL and tune the page for narrow screens ([b6de13a](https://github.com/sislelabs/kuso/commit/b6de13a7b2513320aadeb1b7f3cca4a509074178))
+- Make the canvas one keyboard stop with tidy routed edges ([7c4a1a9](https://github.com/sislelabs/kuso/commit/7c4a1a99f8873b4da880a162feb9cd9c97043997))
+- Give every marketplace app a real logo and flag unsafe first runs ([efa213e](https://github.com/sislelabs/kuso/commit/efa213e4bc6e22187f6e1893408ca8fb7ca78993))
+- Explain why repo detection failed and never strand the user ([a56b508](https://github.com/sislelabs/kuso/commit/a56b508cbbb65e92c93367f970ce220e31b4c9d6))
+- Rank the palette by current project, recents and stars ([7c1935a](https://github.com/sislelabs/kuso/commit/7c1935a2b048c0e2649aebe9e8c8d7c60e39eda4))
+- Badge the Errors tab with the shared 24h error count ([9960578](https://github.com/sislelabs/kuso/commit/996057845b227101b6f4a494ad8b2e9504559bd2))
+- Stop storing log lines twice after a leader change ([4a9af83](https://github.com/sislelabs/kuso/commit/4a9af83e21e0d1edff64dc810a7f00474a12dfca))
+- Leave deleted services out of the project error summary ([e9347b5](https://github.com/sislelabs/kuso/commit/e9347b5d72c6013bcbd57b3aa667b22ccdaed024))
+- Show the app health rollup at the top of the Health page ([3703396](https://github.com/sislelabs/kuso/commit/370339643f8e7acfa4762bb8161411ce5079b546))
+- State sample counts on sparse metrics and explain live-only resources ([0530a36](https://github.com/sislelabs/kuso/commit/0530a365ded2e7357f268cf8508362c2aa5713eb))
+- Leave a gap in live resource samples while no replica reports ([93a9d02](https://github.com/sislelabs/kuso/commit/93a9d028a1d48d9d5630f12621ccc22e34d6b9e5))
+- Draw sparse metric series as dots instead of filled spikes ([4e0b2d6](https://github.com/sislelabs/kuso/commit/4e0b2d66315c95dd61b1f23deaf74bb5398a15d8))
+- Give errors one definition and label the deep link with its time ([b635709](https://github.com/sislelabs/kuso/commit/b63570994128c4f7db72b051e890d6113e98f21d))
+- Show absolute arrival times and label level counts as lines ([f3eb3b0](https://github.com/sislelabs/kuso/commit/f3eb3b04547ca6d53262a3a03fbb21eb5bb0dd2d))
+- Count only runtime output as a service's errors ([949dfc8](https://github.com/sislelabs/kuso/commit/949dfc8216cff29be84cc1b72b4f086fa3705f97))
+- Describe confirm dialogs and their typed-name input with the consequences text ([578be45](https://github.com/sislelabs/kuso/commit/578be452b18be284a1fb58618260c16963b28fdb))
+- Make deploy history scannable: quiet actions, failure inline, config rail ([6cb19c6](https://github.com/sislelabs/kuso/commit/6cb19c68521569cf0d1dc4f99b1e1db1d5d9041e))
+- Derive a failed build's step and a newer failed release from build data ([522df02](https://github.com/sislelabs/kuso/commit/522df02ad1cca251207b73bd0c5e0015f0a34ff5))
+- Keep one Back up now and the same backups summary across the addon overlay ([fc39d9a](https://github.com/sislelabs/kuso/commit/fc39d9a0721aff2c3f6cb58501b6fc63cf729c63))
+- Diagnose stuck certificates in the Domains card ([4c19126](https://github.com/sislelabs/kuso/commit/4c191263a4b4ff1a08aaf1d464ffd6c727e6acda))
+- Let an explicit domain re-check skip the status cache ([8b51f2f](https://github.com/sislelabs/kuso/commit/8b51f2f6ce21a0860424cfaa2efc8207b285fb40))
+- Explain why a domain's certificate isn't serving in domain status ([944707e](https://github.com/sislelabs/kuso/commit/944707e6366ea82ca3fe5a46911f32820fd0ba42))
+- Settle in-overlay jumps to a settings card once cards above it load ([5547834](https://github.com/sislelabs/kuso/commit/55478341124289e5a0a5d347b8c66be02940217e))
+- Show Shell on desktop and let overlay tabs scroll sideways on phones ([2a31254](https://github.com/sislelabs/kuso/commit/2a3125447e1bc4700398190a722eb85fa587ed9f))
+- Keep the open service or addon overlay and its tab in the URL ([6ac3dcc](https://github.com/sislelabs/kuso/commit/6ac3dcc34d742847943ea8a3219106c8169f0908))
+- Accept health check edits on service PATCH ([bff2cbe](https://github.com/sislelabs/kuso/commit/bff2cbe70d342d5ebb5ed1cdbb8f59a37c936934))
+- Let the addon overlay report tab changes so the page can mirror them in the URL ([90cafab](https://github.com/sislelabs/kuso/commit/90cafab90501f79d05faccceedbb71109673ee56))
+- Tighten usage and backups status copy ([09c3f69](https://github.com/sislelabs/kuso/commit/09c3f69459080a7c14247f91454ce7e5f2b1745e))
+- Align users table headers with their columns ([3ee1af3](https://github.com/sislelabs/kuso/commit/3ee1af367737c0ffa0f46b3a758cdb03f146afec))
+- Use switches for on/off settings across settings pages ([90b4288](https://github.com/sislelabs/kuso/commit/90b4288c018da7df52a880e7dfe4785c8dfbfc02))
+- Support several skip links with a useSkipTarget registry ([e8d4830](https://github.com/sislelabs/kuso/commit/e8d48307ca99859d570f7b3f9e91c73f619e7d16))
+- Draw one focus ring on every focusable element ([3257b0e](https://github.com/sislelabs/kuso/commit/3257b0edf54d65cbc299b3300bf4d3fa522e2bdf))
+- Give the light-mode primary button a saturated green so it reads as primary ([4a5f578](https://github.com/sislelabs/kuso/commit/4a5f578f48796a0f3ec40110b5426ac731a4e6c1))
+- Make the usage page count match the projects page and speak plainly ([eb620a5](https://github.com/sislelabs/kuso/commit/eb620a5e657206d71236f47acb37202d2fd11c0d))
+- Tag usage rows as project, platform or deleted ([630e8f0](https://github.com/sislelabs/kuso/commit/630e8f031bc1dd789fa7874b84470c5e0d1ba855))
+- Turn the settings landing page into a status board and collapse sidebar groups ([b79cc75](https://github.com/sislelabs/kuso/commit/b79cc7575aeea6844a16454cbe74d8cd12dce1ba))
+- Use a switch for alert rules and accept prefilled create links ([b5d4b69](https://github.com/sislelabs/kuso/commit/b5d4b69e66c24f30d4dd2ee43393efa4561eb233))
+- Confirm role changes on the users page and order the actions column ([9cf5ae6](https://github.com/sislelabs/kuso/commit/9cf5ae6e8fd2e6aa743a2fc3481e51374e2e1f35))
+- Default the bell to what needs attention and keep successes out of the badge ([c9e0ccf](https://github.com/sislelabs/kuso/commit/c9e0ccf9d56b3ab470fcef72706bf092691c7ef2))
+- Let the notification feed and unread count filter to events needing attention ([9b96f4e](https://github.com/sislelabs/kuso/commit/9b96f4e2a269c2ff456ef053e2abdfe302aff34b))
+- Close the Gitea installer and Vaultwarden open sign-up ([025c8f5](https://github.com/sislelabs/kuso/commit/025c8f5c12c1c8faab190a247254fc49eaaa71d2))
+- Pre-seed admins and close public sign-up in marketplace apps ([e78b5fe](https://github.com/sislelabs/kuso/commit/e78b5fe2edef12d209af3ebf44f4a74ee94827ac))
+- Drop marketplace apps that open setup to the first visitor ([e0e24ce](https://github.com/sislelabs/kuso/commit/e0e24ce88342e4ce275f99422fe8df26dbd0d666))
+- Render every marketplace template in the catalog test ([8828f9e](https://github.com/sislelabs/kuso/commit/8828f9e487dc69abe0b4f218d4a7aad4cd0224d2))
+- Move Stop and Restart into an overflow on mobile incident cards ([1e55ee3](https://github.com/sislelabs/kuso/commit/1e55ee31b456a0e4a1b63c11f8d4e0ab5dad523f))
+- Stack the projects toolbar below 1024px so filters don't run under Sort ([b0ad4e3](https://github.com/sislelabs/kuso/commit/b0ad4e3ac05cd3eda11075b2be892c573fc9ec73))
+- Use the shared status vocabulary for canvas and list labels ([545797b](https://github.com/sislelabs/kuso/commit/545797b112e2eb30eb67eb168fc4b410592fc5bf))
+- Let the add-service form return to the detected-settings summary ([ae9bfe3](https://github.com/sislelabs/kuso/commit/ae9bfe3426eb32cd43ec9fc30e2a23b1a6a7baf4))
+- Give owned pages the shared header with title-matching breadcrumbs ([e72ea0d](https://github.com/sislelabs/kuso/commit/e72ea0d1778b6e38f090a3a74aaced2620073697))
+- Lead add-service with a deploy-now card of detected settings ([929c862](https://github.com/sislelabs/kuso/commit/929c86284d5c97e58627297217b72dcd111d5287))
+- Wrap canvas node badges under the name instead of truncating it ([6d9578d](https://github.com/sislelabs/kuso/commit/6d9578d9c28c2bcee47c8829770dd37e2f760e95))
+- Restyle project settings as cards with a save per card ([6358239](https://github.com/sislelabs/kuso/commit/635823962d0b86c4211ddfbf9fcf0b084b0f3c02))
+- Show 24h log errors on project cards apart from Failing status ([acb0737](https://github.com/sislelabs/kuso/commit/acb073700c660c7c90f927654ec19a40c4b590f5))
+- Keep project view in the URL and calm canvas edges until hovered ([3526387](https://github.com/sislelabs/kuso/commit/3526387ba5e04f57565ce14dfa042d7f8922cf8b))
+- Offer service actions and settings pages from anywhere in the palette ([304fa38](https://github.com/sislelabs/kuso/commit/304fa38a81b3d1a9e25058d345069f168e3540ac))
+- Give production-affecting confirms one caution style and calm the pending-change chips ([c7283e2](https://github.com/sislelabs/kuso/commit/c7283e2df055349ea9a178f1feda6d34256c596d))
+- Use the shared service status words in the status pills ([5d32e38](https://github.com/sislelabs/kuso/commit/5d32e382f799c002bae248a1a08cd68a85be06f0))
+- Call a sleeping deployment Sleeping, matching the status vocabulary ([e0de0dc](https://github.com/sislelabs/kuso/commit/e0de0dcee03253d8b5a4c09d02da44d59ecf0bf3))
+- Open logs from a metrics chart click in the service overlay ([4e785bd](https://github.com/sislelabs/kuso/commit/4e785bd4a9be8136e5843e271774ca311d4108df))
+- Give the dark primary button more colour so it doesn't read as disabled ([2c9a78b](https://github.com/sislelabs/kuso/commit/2c9a78bba2f304fdff384903c3bfe8f9864b83c4))
+- Put Redeploy beside Restart and Stop in the header and walk the first deploy to live ([ef2b85f](https://github.com/sislelabs/kuso/commit/ef2b85fb2f6e3a7c3b9b700e00f54721771f0b1f))
+- Name kuso's build containers and reuse the row title in the rollback dialog ([a4a3d5c](https://github.com/sislelabs/kuso/commit/a4a3d5c757b04e777f3a6907937e303f771cd2e9))
+- Show the first error on failed builds, rebuild pruned commits, explain rollbacks ([17fbf7d](https://github.com/sislelabs/kuso/commit/17fbf7d236bd92da6d24075daa64e00d760590ff))
+- Fold build logs into BuildKit steps and land on the failing step ([13cf5b7](https://github.com/sislelabs/kuso/commit/13cf5b73947e7603ec5a5f62406ae2ecdc912dc7))
+- Keep 2000 lines of each archived build log, capped at 384 KiB ([e2d834d](https://github.com/sislelabs/kuso/commit/e2d834deb5ace13d7f35e8ffe6d2ece018d871ce))
+- Preview stack frames and the introducing build on error rows ([384699f](https://github.com/sislelabs/kuso/commit/384699f57b5f0b37831043bade03919eee1be06a))
+- Lay out metrics as one traffic row with a shared crosshair ([52985e6](https://github.com/sislelabs/kuso/commit/52985e63abfbb5245ab839eb5e7d6e3d80ddc739))
+- Show arrival age for untimed live lines and tidy logs on phones ([475606c](https://github.com/sislelabs/kuso/commit/475606cb655a8f3b61892208e73209fd07c099d1))
+- Mark live log lines that arrive without a real timestamp ([8b14be9](https://github.com/sislelabs/kuso/commit/8b14be91ed692b5995ee7a797a2321d0c07bfeca))
+- Match feed title glyphs with an alternation instead of a character class ([5609ed4](https://github.com/sislelabs/kuso/commit/5609ed4cd6419ed1e72bcac2b556997018f810f0))
+- Use a neutral unread badge and drop status glyphs from feed titles ([a3bda4a](https://github.com/sislelabs/kuso/commit/a3bda4a40ff396fc01b590c5e832ebb7261f3507))
+- Keep secrets masked on older servers and sentence-case the data grid ([4fece56](https://github.com/sislelabs/kuso/commit/4fece56f387f1a79cb399e077a87e9f2c8eba019))
+- Make each project card grid a single tab stop with arrow-key movement ([e292ab2](https://github.com/sislelabs/kuso/commit/e292ab2719a16f42e760e083da2908c60eee0069))
+- Fold repeated audit rows and render reads in a neutral colour ([021888b](https://github.com/sislelabs/kuso/commit/021888ba065d9e9d7ccf1bd17a31b61e67475271))
+- Use the run vocabulary for backup coverage and a distinct Health icon ([8d44835](https://github.com/sislelabs/kuso/commit/8d4483526bc9f05449b2bf15ad6541f1352fbfbc))
+- Move shortcuts and theme into the account menu and label nodes at md ([24bf58f](https://github.com/sislelabs/kuso/commit/24bf58f16dc818ade2e4979f34bfa4e1cd798eaa))
+- Give the addon overlay the service overlay's chrome ([9d020ac](https://github.com/sislelabs/kuso/commit/9d020ac0b07d2367f16d6a780b02526ff8a70a77))
+- Serve masked addon connection info without an audit row ([13a96ab](https://github.com/sislelabs/kuso/commit/13a96ab9e4b66478cfa0d6f44f3b5b508c84467f))
+- Type pod failure fields and only claim registered shortcut announcements ([8f6e450](https://github.com/sislelabs/kuso/commit/8f6e4504dcf912becac59320ef8788027e6fe806))
+- Offer Deploy on never-built services and tidy create forms ([d5e51ca](https://github.com/sislelabs/kuso/commit/d5e51cab0145da7287c163cd574407a11754ad03))
+- Tidy the image rollout card and the deploy target toggle ([8271620](https://github.com/sislelabs/kuso/commit/82716201a565ec7c415e127c1265622167e7eda4))
+- Hand canvas shortcuts to the global help and recolour addon edges ([9008f06](https://github.com/sislelabs/kuso/commit/9008f065e934fb6b646ab09815cf5d905f5eec4e))
+- Lay out a fresh canvas the same way on every load ([26d1dd1](https://github.com/sislelabs/kuso/commit/26d1dd1af292cb8456a17f9e369d3f51ab2a79fd))
+- Seed the Metrics panel's CPU and memory charts from server history ([533c62f](https://github.com/sislelabs/kuso/commit/533c62f97d6b2e30571beb826cf0541bff3dc90a))
+- Keep 24h of per-service CPU and memory history in memory ([2592242](https://github.com/sislelabs/kuso/commit/25922427bb2d2bdab7f8bbf95c745d11294e64f8))
+- Ask before switching overlay tabs with unsaved edits ([b4caef3](https://github.com/sislelabs/kuso/commit/b4caef3eb195e92191bd44ff2e24e4d8c6df3eea))
+- Preselect the project when opening the marketplace from one ([2cf1070](https://github.com/sislelabs/kuso/commit/2cf10707f54fc5e29ad767d99106d3f971f998ad))
+- Show the rollout on Deployments for prebuilt-image services ([eda946f](https://github.com/sislelabs/kuso/commit/eda946f054790a0f2b12af0a67fe354bd64d37ac))
+- Report why a service pod isn't ready yet ([cd5b01b](https://github.com/sislelabs/kuso/commit/cd5b01b86ef1e91689ffec500f6c3553741ee169))
+- Badge canvas errors from one project summary request ([7a7e3ff](https://github.com/sislelabs/kuso/commit/7a7e3ff995d7518339afc133bbfb7f43dbaa795c))
+- Offer create without deploying on add-service and new-project ([962bcfd](https://github.com/sislelabs/kuso/commit/962bcfdffd909b37f41fdf587bf3119e3e38890b))
+- Let service create skip the first build ([924f600](https://github.com/sislelabs/kuso/commit/924f60069ad77fc2f549519c9e7abf58fea114fa))
+- Use the shared page header on project settings ([8bee92e](https://github.com/sislelabs/kuso/commit/8bee92e72d899ed48dbf3fd8e3165f0fc84169de))
+- Size the addon Fixed tag to the label scale ([70cb829](https://github.com/sislelabs/kuso/commit/70cb829ac83fe76fa8e5df5ee3ec0aebaf2231b4))
+- Give small buttons and copy buttons a 40px touch target on coarse pointers ([2bff84c](https://github.com/sislelabs/kuso/commit/2bff84c0cac57298f4e9d7e3771fe1864415fd37))
+- Require the token name to revoke an API token ([b35d8a4](https://github.com/sislelabs/kuso/commit/b35d8a48b0dc885dfb0caae361f0d7869eef0af8))
+- Use the shared Button for welcome links, the deploy coachmark and the cell editor ([0ed5618](https://github.com/sislelabs/kuso/commit/0ed561894a126fe69fb18455f1063a08eb2b8c4a))
+- Use status tokens instead of raw palette colours ([901463b](https://github.com/sislelabs/kuso/commit/901463b7ef2f5d476e2b8ba55caff712c616e4fd))
+- Replace native selects with the shared Select ([e313d6b](https://github.com/sislelabs/kuso/commit/e313d6b60ce95d506558cb3c29f4dc7f1a24f550))
+- Scroll long ConfirmDialog bodies inside the panel and tidy the uptime badge ([58b4e30](https://github.com/sislelabs/kuso/commit/58b4e308a8b7e241557e45c1b22773a9f29938a8))
+- Move tiny tracked-out labels to the 12px sans type scale ([41e4071](https://github.com/sislelabs/kuso/commit/41e40713dcb9b5448bc3f40b2e13713fbb27fef3))
+- Rework node cards into a capacity dashboard ([5a2b1f9](https://github.com/sislelabs/kuso/commit/5a2b1f9f73a6f4c1255b6fa54ba9727110848421))
+- Adopt shared Switch, Segmented, CopyButton, TimeRangePicker and PageHeader ([d9211e0](https://github.com/sislelabs/kuso/commit/d9211e0a274d97207ea138cc8ae4072d4fceaafb))
+- List panel and palette keys in the shortcuts help, claim the canvas handoff ([dd3a202](https://github.com/sislelabs/kuso/commit/dd3a2021e67dbc3c19a51aa5f83c3441fa5985f8))
+- List exactly what a service delete removes and keeps ([d9a1653](https://github.com/sislelabs/kuso/commit/d9a1653adedbb33ed9e3947e117297c277d2504b))
+- Redesign service settings as per-section cards with domain status ([2744286](https://github.com/sislelabs/kuso/commit/274428632211f70e1e9d55644f5a1bfe535b98cb))
+- Rework env vars editor with raw .env mode, references and save review ([77aa770](https://github.com/sislelabs/kuso/commit/77aa770589f0586793f1ea1a15bd4b3d5d0666c9))
+- Adopt the shared settings header and width on remaining pages ([50e3fd2](https://github.com/sislelabs/kuso/commit/50e3fd29e0809f8978a9aacedff23b4af17ccfd6))
+- Adopt settings primitives on integration pages and resolve muted-by users ([2f7f303](https://github.com/sislelabs/kuso/commit/2f7f3033f65c1998ef7444ca702a93ed8b519c34))
+- Adopt settings page and section primitives on account and cluster pages ([b5e05e1](https://github.com/sislelabs/kuso/commit/b5e05e1f5ab1f848bd82c007370013832f650e2a))
+- Show the health success state once ([f9c841c](https://github.com/sislelabs/kuso/commit/f9c841c70e6780db29cf8d8e1d313fe215f6c74d))
+- Render release notes as Markdown on the updates page ([f917daa](https://github.com/sislelabs/kuso/commit/f917daa1aad1af1a22ff6657c97a8a1ec3725579))
+- Show usernames and avatars in the audit log instead of user ids ([c1f168d](https://github.com/sislelabs/kuso/commit/c1f168d6fadea15e5946a46845cf9de384a84fe5))
+- Rebuild the users page as a responsive table with resolved invite authors ([3c3c959](https://github.com/sislelabs/kuso/commit/3c3c95938790bc467b9afcb8ab0d4863cdfd4e4d))
+- Move cluster config onto settings sections with stacked fields ([8b4f0f7](https://github.com/sislelabs/kuso/commit/8b4f0f775359d76cfa985a1c43e95f6762f96c72))
+- Resolve user ids to usernames via a shared user directory hook ([db9b888](https://github.com/sislelabs/kuso/commit/db9b888aa2e492fd8af55bf0b6e2fa03ad33b007))
+- Rework canvas nodes, badges, legend, shortcuts and layout reset ([75db1eb](https://github.com/sislelabs/kuso/commit/75db1eb9e0ef1b0db9b266fbca540572be680ec7))
+- Derive one status per service, addon and cron node ([0af4561](https://github.com/sislelabs/kuso/commit/0af4561e3f3e01f5f295ec5b588bcdd6b770bc38))
+- Redesign marketplace and deploy dialog around an explicit project choice ([60cc733](https://github.com/sislelabs/kuso/commit/60cc7339f5b61bf81a663aa8e8213d6439103592))
+- Polish welcome guide typography ([636e774](https://github.com/sislelabs/kuso/commit/636e7740205f82871b8a2c53126087114478a255))
+- Rework projects list: search, status filter, one health status per card ([b570784](https://github.com/sislelabs/kuso/commit/b570784d5bea1bc32f6d941ccc435aa6bf7085f9))
+- Lead the new-project page with importing a Git repository ([e867dd1](https://github.com/sislelabs/kuso/commit/e867dd1e387d709054d4060c39387709bbc3bbae))
+- Restructure add-service into source, configure, variables and deploy steps ([a7aab62](https://github.com/sislelabs/kuso/commit/a7aab620a3c97620914bb6d4f049e5fac9fd47a3))
+- Rebuild the command palette as a global, nested index ([6bf9575](https://github.com/sislelabs/kuso/commit/6bf9575356556626d76032c6f6971dbc1aeb6fa7))
+- Tidy the Kubernetes events table and uptime badge ([fbadba8](https://github.com/sislelabs/kuso/commit/fbadba88f76423a26102f46293d42909c5eafae2))
+- Show stack traces, history and events in the Errors tab ([96d4749](https://github.com/sislelabs/kuso/commit/96d47492d197b15b4846726d1e045e716d3120ce))
+- Chart service metrics as time series with deploy markers ([9f04878](https://github.com/sislelabs/kuso/commit/9f0487810c1ca4c5d20bdc6a265ca4d979627942))
+- Rebuild the logs view as one live-plus-history viewer ([cebf5d6](https://github.com/sislelabs/kuso/commit/cebf5d6472fdf7019da13c171854d19cb1dc9875))
+- Stamp live log frames with kubelet timestamps ([1a3b4a0](https://github.com/sislelabs/kuso/commit/1a3b4a01692df9a7f3bd6e4ec65ea5c70f6fcc0a))
+- Make overlay tabs accessible ARIA tabs with overflow and g-chords ([e1f22bb](https://github.com/sislelabs/kuso/commit/e1f22bb657f10f585c6d8284913e6f285ac220b6))
+- Redesign the deployments tab around a single live deployment card ([4e95311](https://github.com/sislelabs/kuso/commit/4e953110825179f75700610f567bcc6da28c5032))
+- Raise overlay text to the 12px floor and use semantic colour tokens ([16ffdf4](https://github.com/sislelabs/kuso/commit/16ffdf49ea73f1bfa212eaf9bf30c94b4efeb8f1))
+- Show a Settings crumb on the settings root and fit the range picker to its content ([522098f](https://github.com/sislelabs/kuso/commit/522098f893dfeacf43f229ca4e311e6806b1557e))
+- Polish sign-in, 404, error and awaiting-access pages ([9e452e4](https://github.com/sislelabs/kuso/commit/9e452e4733a184051fa156d9cf9a656674a16d76))
+- Make the global chrome responsive and keyboard-first ([f2d82ac](https://github.com/sislelabs/kuso/commit/f2d82ac0c426c6419f0844c935803ebaf2e5f27e))
+- Rebuild theme tokens for AA contrast and one accent hue ([35e8e74](https://github.com/sislelabs/kuso/commit/35e8e744e882aa05a4cbbb1fb69047963cbd97b2))
 
 ### ✨ Features
-- Add a Resolved view, Undo and a Recurred marker to the Errors tab ([eaa89c3](https://github.com/sislelabs/kuso/commit/eaa89c3e8f3ad10f3e2c1076a915925f9edf9a55))
-- Add groupTitle that masks per-occurrence ids ([7c785e9](https://github.com/sislelabs/kuso/commit/7c785e9d0e5cd5b280ef14aaa66df74f97624d56))
-- Add an endpoint that lists a service repo's branches ([54cfb73](https://github.com/sislelabs/kuso/commit/54cfb7336e3a96946353af15fd0077e111751d35))
-- Add one StatusChip for error, CVE, rolled-back, pinned and staged markers ([ed505fe](https://github.com/sislelabs/kuso/commit/ed505fea98e0db1c85c7e02713f81314671523b0))
-- Add a rollout_failing alert kind ([60b78be](https://github.com/sislelabs/kuso/commit/60b78be1ed74a03424616961ad6f40de4855fde2))
-- Add compact canvas density, grade the error chip and darken the light addon edge ([3629157](https://github.com/sislelabs/kuso/commit/3629157070417bfcf10795947132479fc34c8b82))
-- Add a Deploy image action for image services ([55345ad](https://github.com/sislelabs/kuso/commit/55345ad27f752435a840ee752e5934549c36e64e))
-- Add full-page service and addon views with a resource rail ([fb59f08](https://github.com/sislelabs/kuso/commit/fb59f08df5ce47dc8d6b648e5bc295614eae7932))
-- Add the staged-changes store, review dialog and deploy bar ([6b573ea](https://github.com/sislelabs/kuso/commit/6b573ea0ebf2cb464511dcd86837cad1ba1fde1b))
-- Add crashloop, deploy_failed and healthcheck_failing alert kinds ([3f50b8f](https://github.com/sislelabs/kuso/commit/3f50b8fed98618b8e9129d3378a3eabd39d04a70))
-- Add a per-service switch that pauses push deploys ([28a88b4](https://github.com/sislelabs/kuso/commit/28a88b436e48b19199fd324b8c2da8886a128943))
-- Add a field-by-field diff renderer for settings revisions ([90742a2](https://github.com/sislelabs/kuso/commit/90742a29c2ea443fba3df5ef8cdfd4649240d6d6))
-- Add a Deploy a container image path to the new-project page and show template logos ([a1480be](https://github.com/sislelabs/kuso/commit/a1480bed0d938567af81512b16c4964c69a2ea0a))
-- Add a classifier that explains why a pod isn't running ([e3d11b4](https://github.com/sislelabs/kuso/commit/e3d11b4049be0538e46854b8ea3eb30e076cc1a2))
-- Add a confirmed roll-back-to-previous-build action to the command palette ([3b91b2a](https://github.com/sislelabs/kuso/commit/3b91b2a0a8cdf487872a42b532db931e0cda770a))
-- Add a settings finder and show the deployed branch as the field value ([756885a](https://github.com/sislelabs/kuso/commit/756885a8b6d35435488b700d8e973a1eb49f4ff8))
-- Add a sandbox seed with realistic review data ([2102245](https://github.com/sislelabs/kuso/commit/210224561bda243f2465db427188edc87a67f8b1))
-- Add a Test path button to the health-check settings ([1b6d223](https://github.com/sislelabs/kuso/commit/1b6d223f6a88a26f4726ef770fe11ae414e16d52))
-- Add a health-check test endpoint that probes one of the service's own pods ([6b00784](https://github.com/sislelabs/kuso/commit/6b007841f69a7e2e3d994a56091f3eff6c9f8fd9))
-- Add a service health strip for the overlay header ([0c08235](https://github.com/sislelabs/kuso/commit/0c0823501c791bac459a5070863fa62cf93ce103))
-- Add shared project facts: deploy age, primary domain and stats label ([6e7dda3](https://github.com/sislelabs/kuso/commit/6e7dda33c094973b5e78acba5b88921c229e7018))
-- Add an app-level health rollup model across all projects ([5a8fc2a](https://github.com/sislelabs/kuso/commit/5a8fc2a4a64db551dee400ae9b4b31eaa1e50825))
-- Add one shared rule and wording for addon backups ([37043d2](https://github.com/sislelabs/kuso/commit/37043d2c8273c7b50c8cf1d682b320c209d0b3cb))
-- Add prefilled alert-rule shortcuts to the service header menu ([621dfc9](https://github.com/sislelabs/kuso/commit/621dfc9a223a35c83408f4e6e2fc55247a388cc1))
-- Add a health check card to service settings ([a27d7a0](https://github.com/sislelabs/kuso/commit/a27d7a0bde63a94fe8ba66104202b85c590c6d8e))
-- Add describeError and toastError for human error messages ([4bbcb21](https://github.com/sislelabs/kuso/commit/4bbcb21cb26af8ba34b6ad7bdd2f0c726cb16cb4))
-- Add five more no-signup apps to the marketplace ([11839c6](https://github.com/sislelabs/kuso/commit/11839c655a797ec9e695f47d15a337d98f626d56))
-- Add Healthchecks and browser-only tools to the marketplace ([bd5f99f](https://github.com/sislelabs/kuso/commit/bd5f99fffd86ff6b2110bc1d4ad37f17ad492742))
-- Add AI and media apps to the marketplace ([c0e2e23](https://github.com/sislelabs/kuso/commit/c0e2e237cd5a50b09358136ebeceb845f2960fb8))
-- Add developer and data tools to the marketplace ([6ffcb05](https://github.com/sislelabs/kuso/commit/6ffcb05767f1fc736f983ae410de7306c36d8467))
-- Add productivity apps to the marketplace ([a88405b](https://github.com/sislelabs/kuso/commit/a88405ba012c7ccb41d2ea711a0b78482657d1e9))
-- Add comms, monitoring and analytics apps to the marketplace ([de71eb1](https://github.com/sislelabs/kuso/commit/de71eb13bf0b88f36e730b4082111f200a13a571))
-- Add CMS and wiki apps to the marketplace ([b5fa18d](https://github.com/sislelabs/kuso/commit/b5fa18dd1c80127f783bf98275fe6797fab99abc))
-- Add content, productivity, media and ai marketplace categories ([71cc8ef](https://github.com/sislelabs/kuso/commit/71cc8ef0217f816a0d1ef3a995582a5b192249aa))
-- Add Mark all read and an unread filter to the notification feed ([42a6fee](https://github.com/sislelabs/kuso/commit/42a6feedf7d5004b84d00847857917daae078a3a))
-- Add on-demand backup runs and stored-backup downloads ([99598e9](https://github.com/sislelabs/kuso/commit/99598e9003d5d9d6e6f22ee842456d307a93ebbb))
-- Add a severity-scaled Callout and stop using warning for info ([e6e1f68](https://github.com/sislelabs/kuso/commit/e6e1f68a10a80f0eac597948d74aec4915ae5aaa))
-- Add one status vocabulary and use it in the service overlay header ([7a275c1](https://github.com/sislelabs/kuso/commit/7a275c19d4eff39f833a38a4d6bb2d13bdb3114e))
-- Add a project-wide error summary endpoint ([3ff2315](https://github.com/sislelabs/kuso/commit/3ff2315844898343edb347c704081707ae91b5a3))
-- Add per-env domain DNS and TLS status endpoint ([75e1ae6](https://github.com/sislelabs/kuso/commit/75e1ae66d69f6732875a58ba91b17982d1b0e49d))
-- Add raw .env parser, save diff, secret heuristic and ref autocomplete logic ([3def2ad](https://github.com/sislelabs/kuso/commit/3def2adb0b541f4186434ef89593148d28626d43))
-- Add a safe Markdown renderer for release notes ([802f141](https://github.com/sislelabs/kuso/commit/802f141292e6fe27b2af1166057de1438f903170))
-- Add settings sidebar layout and shared page/section primitives ([c867486](https://github.com/sislelabs/kuso/commit/c86748670c9a07f334423fc9a5b2cdd6481410dd))
-- Add project list view, guided empty state and not-found page ([139457b](https://github.com/sislelabs/kuso/commit/139457b9ecc7a5106e1815cfe528981ceb8f0e9b))
-- Add .env parser and shared create-service body and flow helpers ([45ff5d4](https://github.com/sislelabs/kuso/commit/45ff5d44c9dc34b172e45d1b4a00712b4897ce28))
-- Add log search forward cursor and error group detail endpoint ([d80a898](https://github.com/sislelabs/kuso/commit/d80a898a852bb17480def2a2dc9acd9e5e4c8e28))
-- Add addon health strip and clearer connection and vuln summaries ([67deb4f](https://github.com/sislelabs/kuso/commit/67deb4f4a7bacb5062971f581644f4625a9c1ee1))
-- Add PageHeader, PageContainer, TimeRangePicker and ErrorState ([49e6da6](https://github.com/sislelabs/kuso/commit/49e6da6e52bd54fb29bc5706eec418cbe9328a83))
-- Add design-system primitives and a single primary button style ([c6ae687](https://github.com/sislelabs/kuso/commit/c6ae6877e5198081ba001d0ebbf10f54b24bd1fa))
+- Add a Resolved view, Undo and a Recurred marker to the Errors tab ([88e73c5](https://github.com/sislelabs/kuso/commit/88e73c5153e723e68099854fffc0ee8ce1f1295a))
+- Add groupTitle that masks per-occurrence ids ([0cb14f4](https://github.com/sislelabs/kuso/commit/0cb14f4ba65663365f2501da32a385c895cd89f4))
+- Add an endpoint that lists a service repo's branches ([cf896df](https://github.com/sislelabs/kuso/commit/cf896df36948c36f563bd64be06466df555f261e))
+- Add one StatusChip for error, CVE, rolled-back, pinned and staged markers ([f7f4f44](https://github.com/sislelabs/kuso/commit/f7f4f449205135bbab07e8f870b9a9fe39880669))
+- Add a rollout_failing alert kind ([3b79ec7](https://github.com/sislelabs/kuso/commit/3b79ec70bf504c91495e85be48037cd8497cedba))
+- Add compact canvas density, grade the error chip and darken the light addon edge ([da297ab](https://github.com/sislelabs/kuso/commit/da297abebe3d839cb274f21391468445b2cc65f2))
+- Add a Deploy image action for image services ([0661a66](https://github.com/sislelabs/kuso/commit/0661a662b0e97f2044edf2963ef1b2a69c855a1e))
+- Add full-page service and addon views with a resource rail ([a9e95fb](https://github.com/sislelabs/kuso/commit/a9e95fb5ac1988921e953c4d2ea8314baac995cf))
+- Add the staged-changes store, review dialog and deploy bar ([e378e6d](https://github.com/sislelabs/kuso/commit/e378e6d3974832dcc40f4f17c84df30b120fa3aa))
+- Add crashloop, deploy_failed and healthcheck_failing alert kinds ([084e089](https://github.com/sislelabs/kuso/commit/084e08901d3c1363f8c76a928dd40599d466da7b))
+- Add a per-service switch that pauses push deploys ([4375a4d](https://github.com/sislelabs/kuso/commit/4375a4df519033ec66c8a055023f5bf314687a45))
+- Add a field-by-field diff renderer for settings revisions ([95a8aaf](https://github.com/sislelabs/kuso/commit/95a8aaff9e1bbcb4f5536b08b94c85d000cd1a10))
+- Add a Deploy a container image path to the new-project page and show template logos ([e7e4ac9](https://github.com/sislelabs/kuso/commit/e7e4ac9d907f6c9e992114c027bb3106d7f937f7))
+- Add a classifier that explains why a pod isn't running ([5e20143](https://github.com/sislelabs/kuso/commit/5e20143e1737b5d1f81150674fa5cc8571a5e80d))
+- Add a confirmed roll-back-to-previous-build action to the command palette ([edb4776](https://github.com/sislelabs/kuso/commit/edb47764abf4f506f0b26ec307f8a030b1fc330e))
+- Add a settings finder and show the deployed branch as the field value ([a53c9f0](https://github.com/sislelabs/kuso/commit/a53c9f06faa6fae8cf893c45545ac04358692f46))
+- Add a sandbox seed with realistic review data ([9a0b4b5](https://github.com/sislelabs/kuso/commit/9a0b4b5b84ad50b19a7b6f587ba75453d08ec03c))
+- Add a Test path button to the health-check settings ([e9713ae](https://github.com/sislelabs/kuso/commit/e9713aecbb04be004f5a680f2c5bea8a7236040d))
+- Add a health-check test endpoint that probes one of the service's own pods ([8dec56a](https://github.com/sislelabs/kuso/commit/8dec56a6d161cae3700b584fcdd765949f64dd23))
+- Add a service health strip for the overlay header ([9dc38ff](https://github.com/sislelabs/kuso/commit/9dc38ff528c42d67678cfe3d560b7136399f95fe))
+- Add shared project facts: deploy age, primary domain and stats label ([a832b2a](https://github.com/sislelabs/kuso/commit/a832b2ae4ea18df38b3a18e82e6c3f44d2b7dedc))
+- Add an app-level health rollup model across all projects ([8e0c37b](https://github.com/sislelabs/kuso/commit/8e0c37bffaf57703b40262c86efdad69223c5c17))
+- Add one shared rule and wording for addon backups ([e9f50b2](https://github.com/sislelabs/kuso/commit/e9f50b231e4a5c89b614ccd8bb878aa8f74d5c09))
+- Add prefilled alert-rule shortcuts to the service header menu ([6151332](https://github.com/sislelabs/kuso/commit/6151332542ef0fd58a23230096f6f0add1bd71ef))
+- Add a health check card to service settings ([3160be9](https://github.com/sislelabs/kuso/commit/3160be9d578bc2e54c7a73340f87f2b290fb4f7e))
+- Add describeError and toastError for human error messages ([16b3ac1](https://github.com/sislelabs/kuso/commit/16b3ac114ffebb570588a59042851712cd1b4c61))
+- Add five more no-signup apps to the marketplace ([0363a31](https://github.com/sislelabs/kuso/commit/0363a3179b2b5d0735d4236141be200f41cbce7c))
+- Add Healthchecks and browser-only tools to the marketplace ([459632c](https://github.com/sislelabs/kuso/commit/459632c40e3164b25cde3d8fcdb5896caeff8d6f))
+- Add AI and media apps to the marketplace ([33855ea](https://github.com/sislelabs/kuso/commit/33855ea8fc2488e67e5d3937142e53cda41a7fea))
+- Add developer and data tools to the marketplace ([a6b97c7](https://github.com/sislelabs/kuso/commit/a6b97c7776155f109259aafd5f387f6eefaa94ea))
+- Add productivity apps to the marketplace ([db55074](https://github.com/sislelabs/kuso/commit/db5507452153e274e47e364979852f6031bd9696))
+- Add comms, monitoring and analytics apps to the marketplace ([23c46ac](https://github.com/sislelabs/kuso/commit/23c46ac6ae3fb5d03516a2ddc40bbc8a29de1687))
+- Add CMS and wiki apps to the marketplace ([b396e60](https://github.com/sislelabs/kuso/commit/b396e607d399187127ba5f07f1d029f57e5f42e1))
+- Add content, productivity, media and ai marketplace categories ([2bdfdd8](https://github.com/sislelabs/kuso/commit/2bdfdd8f93e7aadbc42195033eb9df2e7fa92b36))
+- Add Mark all read and an unread filter to the notification feed ([0d9c02c](https://github.com/sislelabs/kuso/commit/0d9c02c81eb9160f53621db7a5c2f7c3c6cc5bb1))
+- Add on-demand backup runs and stored-backup downloads ([df9c28c](https://github.com/sislelabs/kuso/commit/df9c28c4aa649511045313fb60d315e159269032))
+- Add a severity-scaled Callout and stop using warning for info ([2a960a6](https://github.com/sislelabs/kuso/commit/2a960a66fb4d06c822e20c896f743f2fc3240e8e))
+- Add one status vocabulary and use it in the service overlay header ([355aa2b](https://github.com/sislelabs/kuso/commit/355aa2bd93800ee634c1c7eebb815ca72dd4b856))
+- Add a project-wide error summary endpoint ([1bcee70](https://github.com/sislelabs/kuso/commit/1bcee704b45c2cb4e4fe473e051f821632466ebf))
+- Add per-env domain DNS and TLS status endpoint ([9ccdbfc](https://github.com/sislelabs/kuso/commit/9ccdbfcaaeee240f46d5e48cfaf7cfe465085f83))
+- Add raw .env parser, save diff, secret heuristic and ref autocomplete logic ([26393f6](https://github.com/sislelabs/kuso/commit/26393f6fad97e8ba9665d01af6750b1f4bcc5010))
+- Add a safe Markdown renderer for release notes ([b0a4d34](https://github.com/sislelabs/kuso/commit/b0a4d340a94714adde750731a3d52c02f3c86003))
+- Add settings sidebar layout and shared page/section primitives ([cf50e00](https://github.com/sislelabs/kuso/commit/cf50e00181f0ade9ebb4eb9af21ddb38f4a1d063))
+- Add project list view, guided empty state and not-found page ([63ee225](https://github.com/sislelabs/kuso/commit/63ee22542ca0e9381a5da01362878492cd141d81))
+- Add .env parser and shared create-service body and flow helpers ([6239c96](https://github.com/sislelabs/kuso/commit/6239c961e1923430f114dbdad9434291408fb364))
+- Add log search forward cursor and error group detail endpoint ([fa3f90f](https://github.com/sislelabs/kuso/commit/fa3f90f6527b300248639f86be06e3e946ba7035))
+- Add addon health strip and clearer connection and vuln summaries ([ed37ee4](https://github.com/sislelabs/kuso/commit/ed37ee4f465c39600de559f2ca8be290d93b68e1))
+- Add PageHeader, PageContainer, TimeRangePicker and ErrorState ([d2c8335](https://github.com/sislelabs/kuso/commit/d2c8335372320af69bc92eb411158bbbc73b1024))
+- Add design-system primitives and a single primary button style ([de5936d](https://github.com/sislelabs/kuso/commit/de5936da482d6a198fe256ddaeda18acff2be116))
 
 ### 🐛 Bug Fixes
-- Fix fallthrough lint in the status mapping ([9a62554](https://github.com/sislelabs/kuso/commit/9a62554d6985cb7d4952487013bc8a2bc3905bd4))
-- Fix mobile overflow and remaining mono prose; tidy addon settings and SQL tab ([37f7052](https://github.com/sislelabs/kuso/commit/37f70528f2d87b4f472dd82ff01a67f175693a0d))
+- Fix fallthrough lint in the status mapping ([401b182](https://github.com/sislelabs/kuso/commit/401b1823ed10a431aaeb0810864dbd1ec2da0406))
+- Fix mobile overflow and remaining mono prose; tidy addon settings and SQL tab ([44b560f](https://github.com/sislelabs/kuso/commit/44b560f4f1a6d9e4ac3685b6004517df42d76399))
 
 ### 🧹 Chores
-- Remove unused canvas vuln badge component and helper ([08f590d](https://github.com/sislelabs/kuso/commit/08f590dfb2a6cf961abc7a4158f5d1c24d9cc3c9))
+- Remove unused canvas vuln badge component and helper ([cb5af52](https://github.com/sislelabs/kuso/commit/cb5af52b3171342b86ec5912bc14737ffe1adcfd))
 
 ## [0.35.0] — 2026-11-07
 
 ### Other
-- Reuse the image of an identical sibling build instead of rebuilding ([d365c15](https://github.com/sislelabs/kuso/commit/d365c15e9d87e0e1c03891cd6c395f4f1b580987))
+- Reuse the image of an identical sibling build instead of rebuilding ([51b1c75](https://github.com/sislelabs/kuso/commit/51b1c754ed3d059cf1b7f0af3e0e80fe02b7b604))
 
 ## [0.34.2] — 2026-11-07
 
 ### Other
-- Show the top consumers of a node's CPU, RAM and disk ([472038c](https://github.com/sislelabs/kuso/commit/472038cd14c3522b0fe0441aeac93b12bb3a88b4))
+- Show the top consumers of a node's CPU, RAM and disk ([060c9d3](https://github.com/sislelabs/kuso/commit/060c9d3f1214ee2ca79750d9e225aa72ca12c8a5))
 
 ## [0.34.1] — 2026-11-07
 
 ### Other
-- Lengthen the operator's periodic resync for projects, services, envs and crons ([c655b2f](https://github.com/sislelabs/kuso/commit/c655b2f50d300b03cb8d24fb7a93527ec9ac6ece))
-- Read node disk usage from the kubelet stats endpoint ([5844cb0](https://github.com/sislelabs/kuso/commit/5844cb0a67a90a1d4fcc49032f95e8c55c865816))
+- Lengthen the operator's periodic resync for projects, services, envs and crons ([daa40cf](https://github.com/sislelabs/kuso/commit/daa40cf29cbd637ff5b2c8e08bd254f44c2a3fee))
+- Read node disk usage from the kubelet stats endpoint ([705e1d8](https://github.com/sislelabs/kuso/commit/705e1d8069e9a7d97b29a03e776deb3f81eed7ee))
 
 ## [0.34.0] — 2026-11-07
 
 ### Other
-- Default vulnerability scanning to report mode ([3e68e62](https://github.com/sislelabs/kuso/commit/3e68e62557a885217876e4b8b83e05de6bc12084))
-- Keep staging env-groups from reaching production ([5f8b48f](https://github.com/sislelabs/kuso/commit/5f8b48f0072422357fbc1a469bee74c57ca6eadc))
-- List only the project's pods for the project vulns endpoint ([78b815f](https://github.com/sislelabs/kuso/commit/78b815f462b75f51855db5c393e1c800f168fda1))
-- Scan externally pushed images with the build's push credentials ([35a1469](https://github.com/sislelabs/kuso/commit/35a146951c9367cbc5c99f1c2d45aa2ddf06fdea))
-- Run the vuln gate before the same-repo sibling hold ([ad04146](https://github.com/sislelabs/kuso/commit/ad0414645dd7f37920f2bdda5d206429711506ee))
-- Keep the vuln gate clock when the since annotation is lost ([77b6f6f](https://github.com/sislelabs/kuso/commit/77b6f6fa9b016fdec47b4b732b8d105eeb081b70))
-- Fail the vuln gate open fast when the scanner is broken ([bb23862](https://github.com/sislelabs/kuso/commit/bb238626d297ed9bfc7cbb45e7673e950f5a5dde))
-- Baseline the first vulnerability sweep instead of alerting per owner ([00e4f7a](https://github.com/sislelabs/kuso/commit/00e4f7a3c79745b385fe5784cbb8b5ff917a4ce3))
-- Prune gone vuln inventory and its notified records ([153032c](https://github.com/sislelabs/kuso/commit/153032c6cb21df142003cf89d1ba59c84b580204))
-- Keep the last succeeded vuln scan when pruning ([31570e1](https://github.com/sislelabs/kuso/commit/31570e1c7ae04ca0c2b582090d060bdd2cac4f89))
-- Enforce one running vuln scan with a partial unique index ([db60b2b](https://github.com/sislelabs/kuso/commit/db60b2bebc64b4db97716026e3d315fdc09e498a))
-- Promote immediately in report mode and explain vuln-blocked builds ([2dd8e20](https://github.com/sislelabs/kuso/commit/2dd8e20cc30ae50435308201ad0bc63e97b6351d))
-- Badge canvas nodes whose live image has fixable critical CVEs ([7f7a7f9](https://github.com/sislelabs/kuso/commit/7f7a7f95c1b7f7f0d5b9e0788275f57a95469f86))
-- Document vulnerability scanning in the kuso skill ([45845f1](https://github.com/sislelabs/kuso/commit/45845f1e294802738df8e8ea30d930bd29c9a407))
-- Fail a scan whose Job stays unreadable past the runtime cap ([f4cac04](https://github.com/sislelabs/kuso/commit/f4cac042ad576392bf6a3d0860ba121288d838cc))
-- Purge vulnerability policy, ignores and inventory with their project ([55a62fd](https://github.com/sislelabs/kuso/commit/55a62fdd66f6b9836ad37663158bc4b8cf0685c6))
-- Declare the security event types beside the other build events ([460bf3b](https://github.com/sislelabs/kuso/commit/460bf3b5c2c254c71dbbd9c163c6b553037771bd))
-- Gate build promotion on the vulnerability scan verdict ([0fef558](https://github.com/sislelabs/kuso/commit/0fef558bfb25586471241dabaa841aad9f4c435e))
-- Grant kuso-server pods/eviction for PDB-aware node drains (LOOP-14) ([b4f24f8](https://github.com/sislelabs/kuso/commit/b4f24f894caa19dfce26ad7fcbebca1e1a84a03b))
+- Default vulnerability scanning to report mode ([34bc0e6](https://github.com/sislelabs/kuso/commit/34bc0e60e812690619b0683c1a2379c2f40b7c64))
+- Keep staging env-groups from reaching production ([4b860db](https://github.com/sislelabs/kuso/commit/4b860db4d7e49dd53651c00d2d05c5f8836cca2a))
+- List only the project's pods for the project vulns endpoint ([3e92d41](https://github.com/sislelabs/kuso/commit/3e92d4171bbbe676358c9015a8949a7bd386b92d))
+- Scan externally pushed images with the build's push credentials ([86a6fa8](https://github.com/sislelabs/kuso/commit/86a6fa85bf2dd4f93bd0cb80f9c22d0d683655df))
+- Run the vuln gate before the same-repo sibling hold ([58f3d45](https://github.com/sislelabs/kuso/commit/58f3d4577a5e27d79384a14e78b4e4559c819579))
+- Keep the vuln gate clock when the since annotation is lost ([45e1af9](https://github.com/sislelabs/kuso/commit/45e1af97b0e63596d2ca90a587bcca216ecc43eb))
+- Fail the vuln gate open fast when the scanner is broken ([03395c9](https://github.com/sislelabs/kuso/commit/03395c95fa3dd0f34c14c83cf614036b0a5595ae))
+- Baseline the first vulnerability sweep instead of alerting per owner ([af43aeb](https://github.com/sislelabs/kuso/commit/af43aebe1c864e788946b26e91ecb14d79a1b52f))
+- Prune gone vuln inventory and its notified records ([9595b0e](https://github.com/sislelabs/kuso/commit/9595b0e15e734dd5312c9e6bfcdecac131a18c0b))
+- Keep the last succeeded vuln scan when pruning ([d27481a](https://github.com/sislelabs/kuso/commit/d27481a61a016d68a86d79c85722367325c97e4e))
+- Enforce one running vuln scan with a partial unique index ([0b1f246](https://github.com/sislelabs/kuso/commit/0b1f246c0afb9d5a0df2d5312a5e1ba06df95bc7))
+- Promote immediately in report mode and explain vuln-blocked builds ([82f59fd](https://github.com/sislelabs/kuso/commit/82f59fd40a88b25b5e39da610399581a766db8a6))
+- Badge canvas nodes whose live image has fixable critical CVEs ([718022d](https://github.com/sislelabs/kuso/commit/718022df80462ccd6e36265ee0d65ab409f8d2aa))
+- Document vulnerability scanning in the kuso skill ([336fc61](https://github.com/sislelabs/kuso/commit/336fc61781847b1075721ca85aba1cc80f1eb2b8))
+- Fail a scan whose Job stays unreadable past the runtime cap ([1c538e1](https://github.com/sislelabs/kuso/commit/1c538e197d1c1ce06e1bb6ba7ae102649815d1ee))
+- Purge vulnerability policy, ignores and inventory with their project ([94a9fea](https://github.com/sislelabs/kuso/commit/94a9fea48e21f31e532ccb448019f31bcb3241cb))
+- Declare the security event types beside the other build events ([3594018](https://github.com/sislelabs/kuso/commit/3594018ce38937759efa092fba16af463c93b1d4))
+- Gate build promotion on the vulnerability scan verdict ([c6295c1](https://github.com/sislelabs/kuso/commit/c6295c10a0894aec7dbd20e0e2782795ee64ee05))
+- Grant kuso-server pods/eviction for PDB-aware node drains (LOOP-14) ([685bf91](https://github.com/sislelabs/kuso/commit/685bf91371f35198eed56ba61bca324bf2e23ccf))
 
 ### ✨ Features
-- Feat(marketplace): add obsidian-livesync template ([b3950b0](https://github.com/sislelabs/kuso/commit/b3950b0512b8e21fa2d693f7272fa762a71f82af))
-- Add admin Vulnerability scanning settings page ([9f0f68d](https://github.com/sislelabs/kuso/commit/9f0f68d9fdab33c36cef8c39927fb054aeb223bd))
-- Add Vulnerabilities tab to the service and addon overlays ([2f80c48](https://github.com/sislelabs/kuso/commit/2f80c48aa5a700cd0f998adad97d9669bd015067))
-- Add vulns feature module with contract types, hooks and filter logic ([3a9df3c](https://github.com/sislelabs/kuso/commit/3a9df3ca4cb2c862c43117e65f8d3b43f7f68b5a))
-- Add read-only get_vulnerabilities MCP tool ([b40cba3](https://github.com/sislelabs/kuso/commit/b40cba35cfd362371b328d2592eec80ec175c280))
-- Add kuso vulns command group ([626b945](https://github.com/sislelabs/kuso/commit/626b94518372feeebcca7f5a09462fd648913a58))
-- Add vulnerability-scanning API client to the CLI ([e13c3ce](https://github.com/sislelabs/kuso/commit/e13c3ce22d932820f9b45fd2164bc855731bc62d))
-- Add vulnerability HTTP API, admin settings and router wiring ([aa5ddc4](https://github.com/sislelabs/kuso/commit/aa5ddc49dcf0a0a166ad1136fc5f7492b57ac6ac))
-- Add vulnscan inventory, nightly sweep and security notifications ([20c09e6](https://github.com/sislelabs/kuso/commit/20c09e625f850c60ea8a56f31d0bd36472671d3b))
-- Add Trivy scan worker, report parsing and gate verdict logic ([d5de18f](https://github.com/sislelabs/kuso/commit/d5de18f7dcacf8b918f165c83f6cd01a0ba79170))
-- Add vulnscan migration and Postgres repository ([dcb5157](https://github.com/sislelabs/kuso/commit/dcb51578e2226e6c21e81285c0dde141be7fdfe5))
-- Add vulnerability scanning spec ([873f389](https://github.com/sislelabs/kuso/commit/873f3896d020f1eb33459c09b0a96d0bac7ee8e1))
+- Feat(marketplace): add obsidian-livesync template ([2bda8bb](https://github.com/sislelabs/kuso/commit/2bda8bb800059820459762b3fea57525017e175c))
+- Add admin Vulnerability scanning settings page ([43ba951](https://github.com/sislelabs/kuso/commit/43ba95182dccfbb3f544bc6632bfd5477d9734a4))
+- Add Vulnerabilities tab to the service and addon overlays ([82f1934](https://github.com/sislelabs/kuso/commit/82f1934857cb65946c7defb270b268cfa5b7f4ee))
+- Add vulns feature module with contract types, hooks and filter logic ([9400313](https://github.com/sislelabs/kuso/commit/940031320204de596c6e4e48860dd044aee9cae6))
+- Add read-only get_vulnerabilities MCP tool ([afb4e6a](https://github.com/sislelabs/kuso/commit/afb4e6acb542ae9f3730c3fc4c7924b98180c40b))
+- Add kuso vulns command group ([352f6fd](https://github.com/sislelabs/kuso/commit/352f6fd2b7388d1ed301e6a3f79da564cdb81391))
+- Add vulnerability-scanning API client to the CLI ([012133c](https://github.com/sislelabs/kuso/commit/012133c4576497066da1f11046ff0a698bab5e67))
+- Add vulnerability HTTP API, admin settings and router wiring ([f064ef4](https://github.com/sislelabs/kuso/commit/f064ef4fd4584992dcc76a4af3b3a4201196e404))
+- Add vulnscan inventory, nightly sweep and security notifications ([81c2a27](https://github.com/sislelabs/kuso/commit/81c2a27b786fbdd1e02eb1f7df415102ee8909ca))
+- Add Trivy scan worker, report parsing and gate verdict logic ([107da5f](https://github.com/sislelabs/kuso/commit/107da5f8027cfc1e26c4480424e08ebb21446a11))
+- Add vulnscan migration and Postgres repository ([5c840bf](https://github.com/sislelabs/kuso/commit/5c840bff8d74ec5084aee96f23ad712435708aea))
+- Add vulnerability scanning spec ([5a52fd4](https://github.com/sislelabs/kuso/commit/5a52fd48b9f0f7e64f3750145e078472ee25975e))
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): render a prompt's default when it is left unanswered ([b178116](https://github.com/sislelabs/kuso/commit/b17811632490b5b482ef5e8b26313af37fe42a3f))
+- Fix(marketplace): render a prompt's default when it is left unanswered ([f7511b8](https://github.com/sislelabs/kuso/commit/f7511b8ea16daa90e7f1c738df6661d9f82b0a19))
 
 ### 📝 Docs
-- Docs(kuso-yml): command replaces the image ENTRYPOINT, not CMD ([40333ad](https://github.com/sislelabs/kuso/commit/40333ad1520d0a4aebadd8468b44e7fbaf595d6c))
+- Docs(kuso-yml): command replaces the image ENTRYPOINT, not CMD ([23144fd](https://github.com/sislelabs/kuso/commit/23144fd7637ae4241beccc4e0ece067d7e362dfe))
 
 ## [0.33.0] — 2026-11-04
 
 ### Other
-- Pin the service-name length budget at create with a test (BUILD-06) ([c3cd212](https://github.com/sislelabs/kuso/commit/c3cd212c4df3b232c416bf4b4c7744aeb146e402))
-- Expose unresolved compose vars in the import preview response (CLI-11/12) ([0c66d9f](https://github.com/sislelabs/kuso/commit/0c66d9fbf24f80e140e79fba3f9beaab03e33481))
-- Page run logs with sinceTime so kuso run -f is lossless (CLI-06) ([f18ebc3](https://github.com/sislelabs/kuso/commit/f18ebc3ce1f0a49d4e5767df748c610219bc3a9b))
-- Give web-imported Coolify services unique slugs and check repo on 409 (CLI-01) ([456665f](https://github.com/sislelabs/kuso/commit/456665fa15f857827eedebe4ad1d479d0e81772b))
-- Return [] instead of null columns from the SQL runner (WEB-17) ([07c4be2](https://github.com/sislelabs/kuso/commit/07c4be2ad59fd27cff72e3df72ed75970dc72ca0))
-- Store incident PR links only for https://github.com/ URLs (WEB-22) ([3a82c5d](https://github.com/sislelabs/kuso/commit/3a82c5da96e9c3ca3b6ef53382701f1e70ea316e))
-- Reject a masked drain header value under a new name (WEB-18) ([e212cea](https://github.com/sislelabs/kuso/commit/e212cea1889805abf8c0f3ef6f526dfd66d3b99d))
-- Require typed confirmation for sibling-addon restores (WEB-03) ([fc7c415](https://github.com/sislelabs/kuso/commit/fc7c41549d88a7c619988c730caa592f5677ec0a))
-- Refresh CRD schema goldens for widened cron secretRef and addon passwordSecret doc ([f48f9d6](https://github.com/sislelabs/kuso/commit/f48f9d66e2b837e43f41cb3e8dd833a75043636d))
-- Keep the full redpanda tag as the addon version in compose import (CLI-22) ([ee59491](https://github.com/sislelabs/kuso/commit/ee59491e8b0e5e2f35a54c764b37febc7bfc664c))
-- Document the real MCP confirm contract and compose apply gates (CLI-24) ([f8107b7](https://github.com/sislelabs/kuso/commit/f8107b705bf46a2d3b7ef96656beb941f720ec2a))
-- Send the localhost vhost Host header on WebSocket dials (CLI-16) ([b0bda81](https://github.com/sislelabs/kuso/commit/b0bda811a91d31674511dd5210747dc0c4182349))
-- Make MCP manage_addon delete take the typed name from the caller (CLI-04) ([6fee88e](https://github.com/sislelabs/kuso/commit/6fee88edf689e21d86de7970473c95fc92a40361))
-- Decode kuso.yml with yaml.v3 for the MCP apply prune gate (CLI-03) ([eca0e4a](https://github.com/sislelabs/kuso/commit/eca0e4a563a5f8dff55b2162a1cf3d15d0946eac))
-- Write spec export and compose import files owner-only (CLI-19) ([e9bfbaf](https://github.com/sislelabs/kuso/commit/e9bfbafcd35d667153097a29887cbd57aaca7d45))
-- Resolve compose defaults and gate unresolved or pass-through env (CLI-11, CLI-12) ([0d89ef5](https://github.com/sislelabs/kuso/commit/0d89ef5ec82842b3d00febe5eb54824af0bfbe9c))
-- Refuse UDP ports and flag host-IP bindings in compose import (CLI-21) ([6f1ff28](https://github.com/sislelabs/kuso/commit/6f1ff28393620698bd8a9c4a6910568567b80bf7))
-- Dedupe compose volume slugs and flag volumes shared across services (CLI-14) ([7edfb3e](https://github.com/sislelabs/kuso/commit/7edfb3eb05ad3c9e6b3881f680faecc0da8786ae))
-- Keep custom-built datastores as services and flag dropped addon config (CLI-13) ([c39febb](https://github.com/sislelabs/kuso/commit/c39febb775eb99c636049cac8073fd4262ed0fa5))
-- Map compose entrypoint+command onto kuso command, flag bare command (CLI-02) ([0d811b8](https://github.com/sislelabs/kuso/commit/0d811b826dcf2443549be71c752894ec20827840))
-- Import compose mysql, mongodb, valkey and rabbitmq as managed addons (CLI-20) ([0ff0a62](https://github.com/sislelabs/kuso/commit/0ff0a62e7e3c8a6117db44bb4b6225ec4209e9a5))
-- Stop the compose import endpoint reading server files (CLI-08) ([28214b6](https://github.com/sislelabs/kuso/commit/28214b65fdfbb1097f7aecced0b9621a775fc174))
-- Dedupe compose service slugs against names already handed out (CLI-07) ([94036f6](https://github.com/sislelabs/kuso/commit/94036f6423a19f8e81f9c1ebde462e77ef2d5a1b))
-- Keep printing kuso run -f logs past the 500-line tail (CLI-06) ([f88f60e](https://github.com/sislelabs/kuso/commit/f88f60e7a63be4b3ce84f3fa5b0a41de8f4941d0))
-- Path-escape project and service in log request paths (CLI-18) ([f832d61](https://github.com/sislelabs/kuso/commit/f832d6107375f2ace7a62e0e37286dc79470bd3c))
-- Stream backup downloads to disk without the API timeout (CLI-05) ([130ca04](https://github.com/sislelabs/kuso/commit/130ca042b3db40ef7a6e563bad2b33312d8085eb))
-- Build a fresh resty request per API call (CLI-17) ([026fb64](https://github.com/sislelabs/kuso/commit/026fb64d5433196cfaf3ff88b196178788b0c28b))
-- Match localhost dev rewrite on exact hostname (CLI-16) ([c0684af](https://github.com/sislelabs/kuso/commit/c0684af0746f38f0c65423dea5105ea9e16db550))
-- Stop Coolify apps sharing a kuso service; fail unmapped items (CLI-01, CLI-10) ([7a1d635](https://github.com/sislelabs/kuso/commit/7a1d635b771cca84cd56fb49380a5da18c4a2804))
-- Warn when the Coolify token would be sent over plain http (CLI-23) ([2d62392](https://github.com/sislelabs/kuso/commit/2d623921f6f6bbf0e7d9f383f80a0cac53a7d760))
-- Write the Coolify migration report owner-only (CLI-19) ([1f0286f](https://github.com/sislelabs/kuso/commit/1f0286f1022d95add7cbd064ddaf050858196924))
-- Single-quote the source URL in Coolify data-migration scripts (CLI-09) ([686feb7](https://github.com/sislelabs/kuso/commit/686feb7186f8485c73686df80a5518e1fcf11904))
-- Migrate Coolify mysql, mongodb and clickhouse databases as addons (CLI-20) ([d7ee7de](https://github.com/sislelabs/kuso/commit/d7ee7dec4f1cbfd6c5f316da3d42028bed0cc3bd))
-- Take the container side of a Coolify host:container port (CLI-22) ([d8ebc73](https://github.com/sislelabs/kuso/commit/d8ebc73442a95d0f81992ac5dfba8388f833e7a1))
-- Dedupe Coolify project slugs against names already handed out (CLI-07) ([2f47e2f](https://github.com/sislelabs/kuso/commit/2f47e2f07dcfc6f3161e71cb0f5f1662cf090300))
-- Hide secret-bearing fields on admin settings by default (WEB-24) ([3bca177](https://github.com/sislelabs/kuso/commit/3bca17797bda3c0dea5dab354cb562e5a17569f6))
-- Only link incident PRs that point at github.com over https (WEB-22) ([7c062ab](https://github.com/sislelabs/kuso/commit/7c062ab385c2d05dab8b783580786eba5eb0ee82))
-- Let UI-created services follow the project default branch (WEB-21) ([89e67d2](https://github.com/sislelabs/kuso/commit/89e67d29a6bad95c4e9dbe7d8fe9e1c5648c4cf5))
-- Derive valid onboarding project names from repo names (WEB-20) ([99c21a4](https://github.com/sislelabs/kuso/commit/99c21a439efa682926b027dbd5b3b1b3ddd4bcf2))
-- Handle null columns from no-result SQL statements (WEB-17) ([9f7b2c0](https://github.com/sislelabs/kuso/commit/9f7b2c0870b1b6f0dfcba3cee536c0066a0142b7))
-- Only reverse cluster-DNS literals the server itself produced (WEB-16) ([4ea0aff](https://github.com/sislelabs/kuso/commit/4ea0aff3358a1963abba0c32e8ab7ca99dc8526d))
-- Use console theme tokens instead of hardcoded hex (WEB-25) ([0409543](https://github.com/sislelabs/kuso/commit/04095430a048b83515c3443b0101c587f2e4884f))
-- Validate and encode the reviewer token, and drop the session cookie (WEB-15) ([dce3591](https://github.com/sislelabs/kuso/commit/dce3591538e10c1be2df6a6cb51cc86bc4f8cfb0))
-- Rebase subscription toggles on a fresh read (WEB-14) ([9c0ecde](https://github.com/sislelabs/kuso/commit/9c0ecde002ef20c977a5632491c3a35f884cb9fb))
-- Pin addon data grid rows to their primary key (WEB-13) ([359c931](https://github.com/sislelabs/kuso/commit/359c931071d859dc6d7dd3a71c203e37c8c13da6))
-- Keep a stale project settings form from reverting a config apply (WEB-12) ([219b34d](https://github.com/sislelabs/kuso/commit/219b34de478ffc0248a5dca6ca6f7df0b7728a4c))
-- Confirm invite revoke and require email on user create (WEB-23) ([c4729d6](https://github.com/sislelabs/kuso/commit/c4729d63e5386c7a367d81c475d6a7457674d27f))
-- Mask drain URL credentials and refuse renamed masked headers (WEB-10, WEB-18) ([9ef77a3](https://github.com/sislelabs/kuso/commit/9ef77a3ef863a6c83e881511c974fc505d051fe6))
-- Disable settings save after a failed load (WEB-09) ([24e10dd](https://github.com/sislelabs/kuso/commit/24e10ddf1b4103f630a6ac3556ee52d5fff131bc))
-- Hold the post-upgrade auto-reload while edits are unsaved (WEB-07) ([06d7a9e](https://github.com/sislelabs/kuso/commit/06d7a9e312473f9382964c45b326e55fa7ce18f6))
-- Stop treating /projects/new as a project called new (WEB-08) ([ea811e5](https://github.com/sislelabs/kuso/commit/ea811e589dc5c16fa7cf0465f0a9176f10c46cfb))
-- Invalidate project queries after a canvas delete (WEB-06) ([a5194f0](https://github.com/sislelabs/kuso/commit/a5194f03b683da01c9a43ce30a81db5736b2b64d))
-- Mask addon connection values by default (WEB-04) ([8f1a885](https://github.com/sislelabs/kuso/commit/8f1a885fbc84288ff48d250fa38cbc238f3696c9))
-- Require typed confirmation for sibling-addon restores (WEB-03) ([a00eb56](https://github.com/sislelabs/kuso/commit/a00eb56cc472a74fb4a634840728d70b23a1e9ba))
-- Only send changed env vars from the env editor (WEB-02) ([3085e39](https://github.com/sislelabs/kuso/commit/3085e3963259a8352359dc016b8aad82e8eb7f5a))
-- Stop the addon overlay settings tab render loop (WEB-01) ([483b2b1](https://github.com/sislelabs/kuso/commit/483b2b181c7b0e857d71c083fd98c948092b7914))
-- Prune stale env hints and old dead-letter outbox rows (LOOP-25, LOOP-26) ([6e5f115](https://github.com/sislelabs/kuso/commit/6e5f115e6c7e49fdfda5c0e4e2d1f0cad60e3f9f))
-- Refuse to keep masked drain credentials when the host changes (LOOP-23) ([bbbe747](https://github.com/sislelabs/kuso/commit/bbbe747c5ee2a7229976ee9df2aa60be175c2f4c))
-- Run the shared pod-metrics fetch on its own context (LOOP-22) ([2757812](https://github.com/sislelabs/kuso/commit/2757812ec10127e08ad62d31574bc70542d6af95))
-- Reattach the live env log tail after a container restart (LOOP-21) ([f153b9a](https://github.com/sislelabs/kuso/commit/f153b9aaaf12ef3de7b5754f0f005019a7228f2f))
-- Ignore a previous lease tenure's late cleanup (LOOP-20) ([61bb76d](https://github.com/sislelabs/kuso/commit/61bb76d2b2a3a803641d81cc9979a4c4d0394442))
-- Fit kuso-server shutdown inside the termination grace period (LOOP-19) ([c4f5463](https://github.com/sislelabs/kuso/commit/c4f546306c1e9c313cedb0efa391dbd039498eb6))
-- Block CGNAT and other special-purpose ranges in the SSRF guard (LOOP-18) ([7465dc1](https://github.com/sislelabs/kuso/commit/7465dc169f4de7ba15083db1a357f0e8959eae7c))
-- Persist node-join SSH host-key pins in a Secret (LOOP-17) ([71d61f3](https://github.com/sislelabs/kuso/commit/71d61f3ff1b648ef11e7a95674c40b34ae7ba388))
-- Send the SPA security headers on direct .html requests (LOOP-16) ([c119dc9](https://github.com/sislelabs/kuso/commit/c119dc9a13b632c4c53d769fd5cb466a389e1695))
-- Hold nodewatch pages during host-patch reboots (LOOP-15) ([4c2b9f7](https://github.com/sislelabs/kuso/commit/4c2b9f70f2c456ae59ecf776f408e4f53ab8d903))
-- Drain removed nodes through the Eviction API (LOOP-14) ([48f9a82](https://github.com/sislelabs/kuso/commit/48f9a826721f53bc3a623e6a189d6255662a7035))
-- Only auto-orphan-recreate on an explicit volumeClaimTemplates error (LOOP-13) ([3f3fae5](https://github.com/sislelabs/kuso/commit/3f3fae5570fb4b467035172f36b264844a65de98))
-- Recover panics in per-rule, per-probe and per-env workers (LOOP-11) ([35d1738](https://github.com/sislelabs/kuso/commit/35d1738b687ce456aeda305cb83e98137fd76932))
-- Give cluster-scoped alerts their own incident dedup key (LOOP-12) ([c093206](https://github.com/sislelabs/kuso/commit/c093206e53fb76b327b54cafdf477ed2416b8bdc))
-- Serialize reboot-applies and make the drain wait or fail (LOOP-10) ([0664b12](https://github.com/sislelabs/kuso/commit/0664b122be06d6d7e3e6441afac6145e6522d2d0))
-- Return the newest 200 kube events, not the first page (LOOP-09) ([a6f07b7](https://github.com/sislelabs/kuso/commit/a6f07b7592c1c2768f02b84ca11d9d437543cdef))
-- Prefer a k3s agent token for joining nodes (LOOP-08) ([6c2e4b0](https://github.com/sislelabs/kuso/commit/6c2e4b02b379674e1528e00ce9c3fa466e2d30ab))
-- Truncate error lines on rune boundaries (LOOP-07) ([3f11cd3](https://github.com/sislelabs/kuso/commit/3f11cd3a25afef2a9286c41accfd7a87605288a4))
-- Truncate over-long log lines instead of ending the stream (LOOP-06) ([a28af87](https://github.com/sislelabs/kuso/commit/a28af878ad49e2c4ab43188da11e8002b51ecc68))
-- Stop idle incidents from holding agent slots (LOOP-05) ([ffa1dbb](https://github.com/sislelabs/kuso/commit/ffa1dbb9d06d9404a2d964d7edf1b0d73bb9db48))
-- Run the incident hook on whichever replica emitted the event (LOOP-04) ([99bfa63](https://github.com/sislelabs/kuso/commit/99bfa6381168aa3361b28b3b46aaf32fdab135a9))
-- Report stale singleton loops in readyz without de-readying (LOOP-03) ([93a28bd](https://github.com/sislelabs/kuso/commit/93a28bdb9368c761452f12cc6ac42582f73054ba))
-- Keep a failed host-patch apply reported as failed (LOOP-02) ([e7fc5bc](https://github.com/sislelabs/kuso/commit/e7fc5bc7a8f921c4f4dfba54ceb25d0773aacf52))
-- Ignore alert recoveries in the incident hook (LOOP-01) ([aa25d12](https://github.com/sislelabs/kuso/commit/aa25d1286ba6dda81084a383f112043eece1142f))
-- Drop Prometheus lifecycle API (OPS-02, partial) ([c403c2b](https://github.com/sislelabs/kuso/commit/c403c2bbc3d8b7b73541027fd2a7b8cb790a439b))
-- Document that addon passwordSecret is postgres-only (OPS-20) ([ac30de2](https://github.com/sislelabs/kuso/commit/ac30de2c1617c9797ed4a8c13d70f52ae92176a8))
-- Render project quota only into the project's own namespace (OPS-19) ([ec04b60](https://github.com/sislelabs/kuso/commit/ec04b608e06e2af5ccc72bde1ee3cba430bdab0a))
-- Guard DB migrations against breaking the previous release (OPS-18) ([a9975ec](https://github.com/sislelabs/kuso/commit/a9975ec88153d3f706353147ec700bce51eee404))
-- Pin upstream versions a fresh install pulls (OPS-10) ([ded7bc1](https://github.com/sislelabs/kuso/commit/ded7bc1a105e8e70f4853ee7a000be1e4ecc1178))
-- Narrow kuso-server RBAC to what it writes (OPS-08) ([f593571](https://github.com/sislelabs/kuso/commit/f593571c01adb4ccb7295b0ed70501eefb716608))
-- Harden the kuso-server container securityContext (OPS-15) ([e9b5bdc](https://github.com/sislelabs/kuso/commit/e9b5bdcdeb28e12fb9eacefa344efd9038f60cf0))
-- Honour spec.registry in the buildkit push (OPS-14) ([ad07b97](https://github.com/sislelabs/kuso/commit/ad07b97af134a6f4e3fdad6f4d931590e2211936))
-- Stop calling nodes/proxy after the first Forbidden (OPS-12) ([129cd6e](https://github.com/sislelabs/kuso/commit/129cd6e5465793c250b63388330b983a6020ac07))
-- Accept shared secrets for cron onFailure signing keys in the CRD (OPS-11) ([78aface](https://github.com/sislelabs/kuso/commit/78aface99f067e02c70ed964cf15df0e9219d2b6))
-- Catch more CRD tightening classes in crd-guard (OPS-09) ([e16c8a1](https://github.com/sislelabs/kuso/commit/e16c8a1daff1abe5bd7e84e0fbd15472779cee48))
-- Harden release.json: digests, key check, breaking override, RBAC bundle (OPS-03, OPS-06, OPS-07, OPS-13) ([1085c1a](https://github.com/sislelabs/kuso/commit/1085c1a21d2e5a0e177c7580d9295a4c982bf3af))
-- Verify CLI checksums and fix the source-build fallback (OPS-17) ([96104ee](https://github.com/sislelabs/kuso/commit/96104ee592dad4b774069c0718ca2d7307274df1))
-- Make updater Jobs always terminate with a status (OPS-04, OPS-05) ([ef02216](https://github.com/sislelabs/kuso/commit/ef02216623dea78bbaf90e2156c3f5f01873764c))
-- Keep the installed CRDs on a pinned downgrade (OPS-01) ([58722d0](https://github.com/sislelabs/kuso/commit/58722d0fb7d6ea02249bbc869d6cf7f9c09735f2))
-- Default empty component images on the latest update path (OPS-16) ([5aa3ad4](https://github.com/sislelabs/kuso/commit/5aa3ad437e3ef2ad0a22a875ac3fa0d570a238d0))
-- Reset securityContext when kuso.yaml omits it (LIFE-14) ([582f8a6](https://github.com/sislelabs/kuso/commit/582f8a622990b9f5697f7fcb904f720fae32b9cc))
-- Match only this env's activator mirror in the sleep routing guard (LIFE-13) ([08f799d](https://github.com/sislelabs/kuso/commit/08f799db7e889a873c6ac4b094af2e8340974be2))
-- Refuse a preview sync when the parent service GET fails (LIFE-12) ([1416dd8](https://github.com/sislelabs/kuso/commit/1416dd82cc3756f91435136f4a45488896813002))
-- List envs live before the DeleteService cascade (LIFE-11) ([d56dea0](https://github.com/sislelabs/kuso/commit/d56dea0d9bb0809388c3219a53bbbca37af5fce7))
-- Clean an env-group clone's env-scoped Secret on delete (LIFE-10) ([237fcb2](https://github.com/sislelabs/kuso/commit/237fcb2b79218e4ad254a2aa10f2a4894a8eb083))
-- Stop reporting degraded and scaled-to-zero envs as active (LIFE-09) ([e7e814f](https://github.com/sislelabs/kuso/commit/e7e814f7e70900911948b7a02feeb54f3986cb6f))
-- Warn when a new env's rescoped service URLs have no target yet (LIFE-04) ([fe37265](https://github.com/sislelabs/kuso/commit/fe372655429d66dac958f038437d71a8b0d76592))
-- Move every generated env host on a baseDomain change (LIFE-05) ([7c2d7f2](https://github.com/sislelabs/kuso/commit/7c2d7f277031413e95985a8027577af3dff35553))
-- Reserve the control-plane host and check host claims cluster-wide (LIFE-02, LIFE-06, LIFE-07) ([671c20c](https://github.com/sislelabs/kuso/commit/671c20ce428b5f502f7d1081f6886b6dcc780b05))
-- Cache activator endpoint readiness per env (LIFE-03) ([86f58b3](https://github.com/sislelabs/kuso/commit/86f58b3c0c5dc57e9285db70b554c7c959fcedf1))
-- Cap the activator's dial-retry loop at the hold budget (LIFE-08) ([d4b847a](https://github.com/sislelabs/kuso/commit/d4b847a9842434e2f4fff3456ba8724ac6d44f5d))
-- Make wake scale up only a Deployment at 0 replicas (LIFE-01) ([2a71317](https://github.com/sislelabs/kuso/commit/2a71317a0708789efcc2821aac913efd7e97b1f6))
-- Run Add's leftover-data preflight for env-group addon clones (DATA-10) ([290412f](https://github.com/sislelabs/kuso/commit/290412fecea801222622990e807fe2fd8a8b4d00))
-- List and restore instance-shared tenants' per-database backups (DATA-06) ([b0fe38a](https://github.com/sislelabs/kuso/commit/b0fe38a94282eda300e93f560f95b1f62abba7e3))
-- Snapshot addons referenced by secretKeyRef before deploy (DATA-05) ([b724b61](https://github.com/sislelabs/kuso/commit/b724b61cd9f245816fba31ffb65376c7d200b488))
-- Restore, snapshot and download external Postgres through its DSN (DATA-07) ([efc8255](https://github.com/sislelabs/kuso/commit/efc8255063ac37f181e933f12d23223a3c31d17a))
-- Refuse restore for kinds without an automated restore (DATA-12) ([fe08186](https://github.com/sislelabs/kuso/commit/fe08186c7a54d777898498ac7845083e97b8bd6a))
-- Refuse to adopt a non-clone addon at the clone name; pipefail the seed (DATA-09, DATA-11) ([2080b61](https://github.com/sislelabs/kuso/commit/2080b61b105d4e1b233159808d03438eab978a9e))
-- Resolve instance addon databases the way Add named them; keep the password on re-provision (DATA-02, DATA-14) ([c1d1944](https://github.com/sislelabs/kuso/commit/c1d19444ecf24b2f479ea5aee2c3fb0af45e5d6e))
-- Withhold uncloned production addon conns from PR previews (DATA-03) ([68e0750](https://github.com/sislelabs/kuso/commit/68e075009305d88ab854e56c4aeab40ad6d997f7))
-- Withhold uncloned production conns from isolated envs on service propagation (DATA-03, DATA-04) ([e5c5b40](https://github.com/sislelabs/kuso/commit/e5c5b403a583321918e7949ce0576f6eb5dd3f59))
-- Serialise addon env refresh per project and read addons live (DATA-13) ([892ff88](https://github.com/sislelabs/kuso/commit/892ff88605303021b2a3a802bba6ed4d027471dd))
-- Clear env subscription mirrors on addon delete and filter refresh by the service (DATA-08) ([51c303c](https://github.com/sislelabs/kuso/commit/51c303c2432a46adcbdd9f4a4610eb46ad54a5e8))
-- Keep production secrets and conns off previews in addon env refresh (DATA-01, DATA-03, DATA-04) ([d358c35](https://github.com/sislelabs/kuso/commit/d358c35db7e777b7e4336830dff5639895c52c3f))
-- Use a unique delivery id in the dedup check test (BUILD-02) ([c40e991](https://github.com/sislelabs/kuso/commit/c40e991855726ddfca511c55b077bb5e1921b3f9))
-- Test that the webhook dedup check does not record the delivery (BUILD-02) ([3749819](https://github.com/sislelabs/kuso/commit/3749819c500f25637edf394e5c402a6096680594))
-- Fetch a preview's PR head ref when its branch or SHA is not in the base repo (BUILD-12) ([840300c](https://github.com/sislelabs/kuso/commit/840300cc2cb18312e982077d27426f106ec9a1d5))
-- Keep dry-run builds out of the image retention window (BUILD-11) ([a50d6b7](https://github.com/sislelabs/kuso/commit/a50d6b7581a46dcd9c9fb69e93b3e8d9f6c41624))
-- Say when a succeeded build was not deployed anywhere (BUILD-10) ([8bee1e8](https://github.com/sislelabs/kuso/commit/8bee1e8d810749e4365b62d4518c1309eee8ab5a))
-- Order builds by a sub-second trigger stamp (BUILD-09) ([0b20d9a](https://github.com/sislelabs/kuso/commit/0b20d9a0024881c494866dceebea130ce05a3bdc))
-- Re-read the build before stamping it running (BUILD-08) ([e8f9c26](https://github.com/sislelabs/kuso/commit/e8f9c26ccf0081b84bc8a854bbc849b81391f3ff))
-- Let a running release hook finish when its build is cancelled (BUILD-07) ([5972659](https://github.com/sislelabs/kuso/commit/59726596814c2a3796f8250b6decad3ab4b5871b))
-- Select and stamp build service labels with one clamp (BUILD-06, BUILD-13) ([4686fb1](https://github.com/sislelabs/kuso/commit/4686fb10f2456e4f0c7ca512dd189442c3d148b7))
-- Bound promotion retries and never recreate a succeeded build's Job (BUILD-04) ([b53b643](https://github.com/sislelabs/kuso/commit/b53b64387270b41ff674238ed09577bfa730e692))
-- Scope atomic promotion waves by preview PR as well as branch (BUILD-03) ([8e56c29](https://github.com/sislelabs/kuso/commit/8e56c29aea5239a22a1d9dcd6b7549c98c3fb575))
-- Record webhook deliveries for dedup only after dispatch succeeds (BUILD-02) ([5eb4621](https://github.com/sislelabs/kuso/commit/5eb46217d8f2e5b54fbfa3b46e7e78aa6300de09))
-- Ignore unmarked push builds when serving a PR preview (BUILD-01) ([cda230e](https://github.com/sislelabs/kuso/commit/cda230e75e95ff47d4f22efb8991cf3095a70cc8))
-- Limit project-scoped editors to repos the project already uses (AUTHZ-01) ([c2fe725](https://github.com/sislelabs/kuso/commit/c2fe725be30cc2b755dbd562a401930b8e60d60e))
-- Stop re-created project names inheriting the old project's data and history (AUTHZ-04) ([92598e7](https://github.com/sislelabs/kuso/commit/92598e7ba315a9096992498a0f568f2366240f64))
-- Require project admin to move an addon's backup bucket (AUTHZ-02) ([f755cb6](https://github.com/sislelabs/kuso/commit/f755cb692fdb34884bc669283f22f99a27e1da4a))
-- Keep pending sign-ups off repo probes, status, and token minting (AUTHZ-05) ([8023d7a](https://github.com/sislelabs/kuso/commit/8023d7a103fddad993747486d9b23e3080d4f7d8))
-- Confine proxied addon console cookies and sandbox its data documents (AUTHZ-03) ([4fb4d60](https://github.com/sislelabs/kuso/commit/4fb4d60e1ae8257ffeb861d03dd92f0b59383e97))
-- Apply the deployed-branch filter to deploy-hook ?branch= (AUTHZ-08) ([dc1a981](https://github.com/sislelabs/kuso/commit/dc1a981d1526aa96a0168f4be85bff507e58c173))
-- Use strict env ownership check when listing service pods (AUTHZ-07) ([d49076f](https://github.com/sislelabs/kuso/commit/d49076f77818b5401beda75091363b787aa7fecf))
-- Scope grant removal to the URL project (AUTHZ-06) ([39835bf](https://github.com/sislelabs/kuso/commit/39835bf3c8a4e79cc0f911b1b62303f8b56ec129))
+- Pin the service-name length budget at create with a test (BUILD-06) ([485f775](https://github.com/sislelabs/kuso/commit/485f775298836384bd14e9b5069b5a652262cc60))
+- Expose unresolved compose vars in the import preview response (CLI-11/12) ([0aa2cda](https://github.com/sislelabs/kuso/commit/0aa2cda65fd6551fc19252a60df9ed36cdb5d457))
+- Page run logs with sinceTime so kuso run -f is lossless (CLI-06) ([06da5ee](https://github.com/sislelabs/kuso/commit/06da5ee24b264387f4f6e255933ed4ee527d1e64))
+- Give web-imported Coolify services unique slugs and check repo on 409 (CLI-01) ([3a1a389](https://github.com/sislelabs/kuso/commit/3a1a3891d32db834b5ed596b6a93788c97be44cb))
+- Return [] instead of null columns from the SQL runner (WEB-17) ([382a6f5](https://github.com/sislelabs/kuso/commit/382a6f51e9d273ebf20da4d2c33e4e06e246adc2))
+- Store incident PR links only for https://github.com/ URLs (WEB-22) ([38b15fa](https://github.com/sislelabs/kuso/commit/38b15fac2fc84d34b51823dfcc1149986c6b9704))
+- Reject a masked drain header value under a new name (WEB-18) ([1faec89](https://github.com/sislelabs/kuso/commit/1faec8937fc18715d88f28679a0c3f7dfac10e0e))
+- Require typed confirmation for sibling-addon restores (WEB-03) ([55a9564](https://github.com/sislelabs/kuso/commit/55a9564abb416ffec6e04d62c9d54c6c35468f9a))
+- Refresh CRD schema goldens for widened cron secretRef and addon passwordSecret doc ([33f1f58](https://github.com/sislelabs/kuso/commit/33f1f58ee48eafac86de1c5847086d088c4d981e))
+- Keep the full redpanda tag as the addon version in compose import (CLI-22) ([3eba2c6](https://github.com/sislelabs/kuso/commit/3eba2c618a08c9d1fd32543ab0c7fb8788595bc5))
+- Document the real MCP confirm contract and compose apply gates (CLI-24) ([caea148](https://github.com/sislelabs/kuso/commit/caea14817646d23729a486afcdf3840ba7cbfabc))
+- Send the localhost vhost Host header on WebSocket dials (CLI-16) ([51b77f1](https://github.com/sislelabs/kuso/commit/51b77f1dd518cc718f8fc86634782d99143dc61e))
+- Make MCP manage_addon delete take the typed name from the caller (CLI-04) ([f2c8b04](https://github.com/sislelabs/kuso/commit/f2c8b047eed33c40d0cba654dd73e5ef062e9a72))
+- Decode kuso.yml with yaml.v3 for the MCP apply prune gate (CLI-03) ([14cb37a](https://github.com/sislelabs/kuso/commit/14cb37a069580fc2449dae94f5ec3220143e9e3d))
+- Write spec export and compose import files owner-only (CLI-19) ([79fb24c](https://github.com/sislelabs/kuso/commit/79fb24ce0bbfa099875069e7210ef836543ef3f2))
+- Resolve compose defaults and gate unresolved or pass-through env (CLI-11, CLI-12) ([89a39ab](https://github.com/sislelabs/kuso/commit/89a39abd3c638acef8d916c1302f1c1c71a0a684))
+- Refuse UDP ports and flag host-IP bindings in compose import (CLI-21) ([7f82f20](https://github.com/sislelabs/kuso/commit/7f82f20fada9bd0631ec6d3a1b2e1714ebbfc728))
+- Dedupe compose volume slugs and flag volumes shared across services (CLI-14) ([5fdf020](https://github.com/sislelabs/kuso/commit/5fdf02024a223609d693079eb3944ff993956cc9))
+- Keep custom-built datastores as services and flag dropped addon config (CLI-13) ([01b0f8b](https://github.com/sislelabs/kuso/commit/01b0f8bfc450e32c110e46bb97f53aaa59de8ee4))
+- Map compose entrypoint+command onto kuso command, flag bare command (CLI-02) ([53064a4](https://github.com/sislelabs/kuso/commit/53064a481f23807d28ec6b059179d1d27c5d612b))
+- Import compose mysql, mongodb, valkey and rabbitmq as managed addons (CLI-20) ([41f7a81](https://github.com/sislelabs/kuso/commit/41f7a817589723e22c70240b258c3eafdcedf636))
+- Stop the compose import endpoint reading server files (CLI-08) ([e3c4522](https://github.com/sislelabs/kuso/commit/e3c45223cf244c8672e223014d49817f917729f9))
+- Dedupe compose service slugs against names already handed out (CLI-07) ([d289207](https://github.com/sislelabs/kuso/commit/d2892072f776409ded80d25812f75d52c41acfc7))
+- Keep printing kuso run -f logs past the 500-line tail (CLI-06) ([faddeee](https://github.com/sislelabs/kuso/commit/faddeee7cec5e13f5dde7208dd59e86bb635fe6e))
+- Path-escape project and service in log request paths (CLI-18) ([b4b0fec](https://github.com/sislelabs/kuso/commit/b4b0fecf1caf6d918431ec4a2af214cc24d0d3f4))
+- Stream backup downloads to disk without the API timeout (CLI-05) ([764e1e4](https://github.com/sislelabs/kuso/commit/764e1e4a608971c1cc2aa63d2f8571098af1ee99))
+- Build a fresh resty request per API call (CLI-17) ([8139f53](https://github.com/sislelabs/kuso/commit/8139f53d821a2dabdeb1ee72358ffb389d43ee6a))
+- Match localhost dev rewrite on exact hostname (CLI-16) ([7374e76](https://github.com/sislelabs/kuso/commit/7374e762b5a5f62c3f1ac71a11bf95c9e3a33678))
+- Stop Coolify apps sharing a kuso service; fail unmapped items (CLI-01, CLI-10) ([4156007](https://github.com/sislelabs/kuso/commit/41560074b75f4b4e66ffd410722818562b12bf5f))
+- Warn when the Coolify token would be sent over plain http (CLI-23) ([7f5fc93](https://github.com/sislelabs/kuso/commit/7f5fc9389669b873cc855c2f5923cc59826a27f2))
+- Write the Coolify migration report owner-only (CLI-19) ([5b116cb](https://github.com/sislelabs/kuso/commit/5b116cb2886eeb7ae17af9b0277dab38a3c67978))
+- Single-quote the source URL in Coolify data-migration scripts (CLI-09) ([2096f06](https://github.com/sislelabs/kuso/commit/2096f0699646eb1bf075f2da0752b68ef6e4b707))
+- Migrate Coolify mysql, mongodb and clickhouse databases as addons (CLI-20) ([a823f99](https://github.com/sislelabs/kuso/commit/a823f99b61eabd589905bb620d67cb988e8d938c))
+- Take the container side of a Coolify host:container port (CLI-22) ([a41896c](https://github.com/sislelabs/kuso/commit/a41896c2501384f7d24dc2c75200a7082eb07698))
+- Dedupe Coolify project slugs against names already handed out (CLI-07) ([6b6181b](https://github.com/sislelabs/kuso/commit/6b6181ba164558ab368a40d4a5cd1c7fd8b3f9d2))
+- Hide secret-bearing fields on admin settings by default (WEB-24) ([7633b3b](https://github.com/sislelabs/kuso/commit/7633b3b3c4fa37475cb8271a498a6ffd66466646))
+- Only link incident PRs that point at github.com over https (WEB-22) ([7c8e5e8](https://github.com/sislelabs/kuso/commit/7c8e5e854d5f8a7ada6b4bc06e28dbb63930349f))
+- Let UI-created services follow the project default branch (WEB-21) ([b643eea](https://github.com/sislelabs/kuso/commit/b643eeae188717dde8b203781eee8eca1ba0b05c))
+- Derive valid onboarding project names from repo names (WEB-20) ([0ef6396](https://github.com/sislelabs/kuso/commit/0ef63960ac1504bd38648811726eac329856991e))
+- Handle null columns from no-result SQL statements (WEB-17) ([f328424](https://github.com/sislelabs/kuso/commit/f328424154fe87778a599b6436b594d8f45ff9a8))
+- Only reverse cluster-DNS literals the server itself produced (WEB-16) ([18a2586](https://github.com/sislelabs/kuso/commit/18a2586931eda5c6877bfa6398024b37676475ee))
+- Use console theme tokens instead of hardcoded hex (WEB-25) ([a7ab7c4](https://github.com/sislelabs/kuso/commit/a7ab7c4da8ca745ae177fe9d5f2cff40ff1ae906))
+- Validate and encode the reviewer token, and drop the session cookie (WEB-15) ([919de1f](https://github.com/sislelabs/kuso/commit/919de1f1a324cf7e66a93ec06384d7226f6da8d3))
+- Rebase subscription toggles on a fresh read (WEB-14) ([1592eb3](https://github.com/sislelabs/kuso/commit/1592eb3c08f71f744806a6742f56d8be1482cc6d))
+- Pin addon data grid rows to their primary key (WEB-13) ([f4c2cda](https://github.com/sislelabs/kuso/commit/f4c2cda3b09f65a9a032a29773d7d80fd507381f))
+- Keep a stale project settings form from reverting a config apply (WEB-12) ([53e5caf](https://github.com/sislelabs/kuso/commit/53e5caf74411ba3c2b65038ae0254fda8f6c1a94))
+- Confirm invite revoke and require email on user create (WEB-23) ([4f9376d](https://github.com/sislelabs/kuso/commit/4f9376db4e09bffa8fe52caf72e23719165192dc))
+- Mask drain URL credentials and refuse renamed masked headers (WEB-10, WEB-18) ([65f86ed](https://github.com/sislelabs/kuso/commit/65f86ed929f101756e2ca5fae41a5829c6643a89))
+- Disable settings save after a failed load (WEB-09) ([e32cbcf](https://github.com/sislelabs/kuso/commit/e32cbcfd0b0d449304b32db32425dae47a68c0da))
+- Hold the post-upgrade auto-reload while edits are unsaved (WEB-07) ([094e23e](https://github.com/sislelabs/kuso/commit/094e23e2e1a4f95beaafe6ddf08b5f8fc65f7633))
+- Stop treating /projects/new as a project called new (WEB-08) ([308fb0c](https://github.com/sislelabs/kuso/commit/308fb0c266d03fb8aa4ecb00651c08cfcf007a59))
+- Invalidate project queries after a canvas delete (WEB-06) ([2601203](https://github.com/sislelabs/kuso/commit/2601203dca87e4ac9a52b510faac2ffc193e4711))
+- Mask addon connection values by default (WEB-04) ([adf2c73](https://github.com/sislelabs/kuso/commit/adf2c7347746e8e53bb0f57bcb87232e1d5af715))
+- Require typed confirmation for sibling-addon restores (WEB-03) ([49dab6d](https://github.com/sislelabs/kuso/commit/49dab6d833dd78d6047e50d752a7424f83f4bbe6))
+- Only send changed env vars from the env editor (WEB-02) ([1fe88f1](https://github.com/sislelabs/kuso/commit/1fe88f197267f9bf568fe4f5b3072bf529588b1d))
+- Stop the addon overlay settings tab render loop (WEB-01) ([b580749](https://github.com/sislelabs/kuso/commit/b580749dfed7f2d933a881ed504febbc411fcd3e))
+- Prune stale env hints and old dead-letter outbox rows (LOOP-25, LOOP-26) ([ffe33e0](https://github.com/sislelabs/kuso/commit/ffe33e0a7708b8aa3768d8c70c199a6e7cc96d4c))
+- Refuse to keep masked drain credentials when the host changes (LOOP-23) ([831608e](https://github.com/sislelabs/kuso/commit/831608efa89e6684acbe333aa6bfb89c1c8b564a))
+- Run the shared pod-metrics fetch on its own context (LOOP-22) ([ea2d775](https://github.com/sislelabs/kuso/commit/ea2d775cba3cb15f3238cc060dd36b3b0baa46f2))
+- Reattach the live env log tail after a container restart (LOOP-21) ([fcfa706](https://github.com/sislelabs/kuso/commit/fcfa706c485d4bcd9109e2fa0fc44cfd9d2ace37))
+- Ignore a previous lease tenure's late cleanup (LOOP-20) ([a86628a](https://github.com/sislelabs/kuso/commit/a86628a29384b095838140c7b6457dd4298a6e9e))
+- Fit kuso-server shutdown inside the termination grace period (LOOP-19) ([2d39710](https://github.com/sislelabs/kuso/commit/2d39710fb673fb66a2a8d4d5107397cc1908d112))
+- Block CGNAT and other special-purpose ranges in the SSRF guard (LOOP-18) ([d20a6e3](https://github.com/sislelabs/kuso/commit/d20a6e3ce6d501f590d20e5eda1b03b35cbdb516))
+- Persist node-join SSH host-key pins in a Secret (LOOP-17) ([5e8e359](https://github.com/sislelabs/kuso/commit/5e8e359e8702a9c2cbc6bcd77e67aa90d7403a68))
+- Send the SPA security headers on direct .html requests (LOOP-16) ([c58bbe1](https://github.com/sislelabs/kuso/commit/c58bbe15248b27b78750d7b288bf7f9009071a30))
+- Hold nodewatch pages during host-patch reboots (LOOP-15) ([19a691d](https://github.com/sislelabs/kuso/commit/19a691dab2f9903c352a5cb94724aa8882b9fb47))
+- Drain removed nodes through the Eviction API (LOOP-14) ([4197bda](https://github.com/sislelabs/kuso/commit/4197bda2d029c7a056d1c47d0097c565e265af9c))
+- Only auto-orphan-recreate on an explicit volumeClaimTemplates error (LOOP-13) ([f6f68d6](https://github.com/sislelabs/kuso/commit/f6f68d684f3d16fd5d641a9d37975cf9a92cbc77))
+- Recover panics in per-rule, per-probe and per-env workers (LOOP-11) ([7a137e1](https://github.com/sislelabs/kuso/commit/7a137e1b1f624c0c3215d3f0025e1aaf7bfcabae))
+- Give cluster-scoped alerts their own incident dedup key (LOOP-12) ([dac16a8](https://github.com/sislelabs/kuso/commit/dac16a8a295870e967462fc5f0d85a910aed3f11))
+- Serialize reboot-applies and make the drain wait or fail (LOOP-10) ([f73a267](https://github.com/sislelabs/kuso/commit/f73a26700c3feb84498a18f2fd30280f439ec370))
+- Return the newest 200 kube events, not the first page (LOOP-09) ([aa9ecc1](https://github.com/sislelabs/kuso/commit/aa9ecc1783c5dfeb1b91f754f3a578d488ebc52d))
+- Prefer a k3s agent token for joining nodes (LOOP-08) ([23a375e](https://github.com/sislelabs/kuso/commit/23a375ee50cdd209ff1a37ee5b066dcf55f806eb))
+- Truncate error lines on rune boundaries (LOOP-07) ([c8046b5](https://github.com/sislelabs/kuso/commit/c8046b50cf4bc5de46c031d89c5739561d5f6bd0))
+- Truncate over-long log lines instead of ending the stream (LOOP-06) ([5fbcd2b](https://github.com/sislelabs/kuso/commit/5fbcd2bfa491520f7d8a13bddfc0a0d4014a9e78))
+- Stop idle incidents from holding agent slots (LOOP-05) ([760d4df](https://github.com/sislelabs/kuso/commit/760d4dfeaae1b72b03b37b787e87421ec5eff9ac))
+- Run the incident hook on whichever replica emitted the event (LOOP-04) ([1bae0ba](https://github.com/sislelabs/kuso/commit/1bae0ba756d2280c31905314d42d22db03b17445))
+- Report stale singleton loops in readyz without de-readying (LOOP-03) ([094a96c](https://github.com/sislelabs/kuso/commit/094a96cc76585e6259be6f7ccc1c7e987bb7ae65))
+- Keep a failed host-patch apply reported as failed (LOOP-02) ([2371515](https://github.com/sislelabs/kuso/commit/237151525ab43e17ee1081358ea967ed2348ccbe))
+- Ignore alert recoveries in the incident hook (LOOP-01) ([4f994ad](https://github.com/sislelabs/kuso/commit/4f994ad577a1f6089d07e2aaeef3b09d13b6c234))
+- Drop Prometheus lifecycle API (OPS-02, partial) ([8dc0fa7](https://github.com/sislelabs/kuso/commit/8dc0fa71bbe8d45eb2549c5ee5767bdcd7a66b93))
+- Document that addon passwordSecret is postgres-only (OPS-20) ([c736d16](https://github.com/sislelabs/kuso/commit/c736d16b71f02b4be229bbd6d9100fe984981473))
+- Render project quota only into the project's own namespace (OPS-19) ([da77399](https://github.com/sislelabs/kuso/commit/da77399493c932f4101d9cc03aaf44f7c0f7a6a6))
+- Guard DB migrations against breaking the previous release (OPS-18) ([63f6555](https://github.com/sislelabs/kuso/commit/63f65558a773bfeb5db3742a7f425c18b64d5481))
+- Pin upstream versions a fresh install pulls (OPS-10) ([70d3a9a](https://github.com/sislelabs/kuso/commit/70d3a9a311fafea2f20c83650ab9cc7c065ba50a))
+- Narrow kuso-server RBAC to what it writes (OPS-08) ([ce5e355](https://github.com/sislelabs/kuso/commit/ce5e355cb0b662408ab354960625543f5336c625))
+- Harden the kuso-server container securityContext (OPS-15) ([56bcdc7](https://github.com/sislelabs/kuso/commit/56bcdc7bea72ab978ccc1c7a4464c09612973021))
+- Honour spec.registry in the buildkit push (OPS-14) ([94ae17f](https://github.com/sislelabs/kuso/commit/94ae17fbced1cae1824ccace78d2b080894bedb3))
+- Stop calling nodes/proxy after the first Forbidden (OPS-12) ([c5466cb](https://github.com/sislelabs/kuso/commit/c5466cb121005d7bcc484ca2e0cbd59ce2be9983))
+- Accept shared secrets for cron onFailure signing keys in the CRD (OPS-11) ([0ca6148](https://github.com/sislelabs/kuso/commit/0ca61488fd15ec58c4aed1efafb73dd3d402cc52))
+- Catch more CRD tightening classes in crd-guard (OPS-09) ([2a7c75d](https://github.com/sislelabs/kuso/commit/2a7c75db69625b37cd530c05ead13eda0a103022))
+- Harden release.json: digests, key check, breaking override, RBAC bundle (OPS-03, OPS-06, OPS-07, OPS-13) ([b8f5741](https://github.com/sislelabs/kuso/commit/b8f5741121ab1adf6db0ba2f9c7f2ee91e7503fb))
+- Verify CLI checksums and fix the source-build fallback (OPS-17) ([8c3814c](https://github.com/sislelabs/kuso/commit/8c3814c645cec34a271c24000d3879a1f76ecd0e))
+- Make updater Jobs always terminate with a status (OPS-04, OPS-05) ([78acc6e](https://github.com/sislelabs/kuso/commit/78acc6eeab8a9956c169186eee90aaac9860f043))
+- Keep the installed CRDs on a pinned downgrade (OPS-01) ([88cf7f3](https://github.com/sislelabs/kuso/commit/88cf7f3888ad7ef5b62d5a35a8306be7206ac89f))
+- Default empty component images on the latest update path (OPS-16) ([dcb8097](https://github.com/sislelabs/kuso/commit/dcb80974c99c94e6cb16a400fec97915408f6108))
+- Reset securityContext when kuso.yaml omits it (LIFE-14) ([e5107d2](https://github.com/sislelabs/kuso/commit/e5107d2e11b83195cea8e52c1fe3c85c831c4f06))
+- Match only this env's activator mirror in the sleep routing guard (LIFE-13) ([64b037f](https://github.com/sislelabs/kuso/commit/64b037fbf127f1dd0d70ca93c430af4159b3c59e))
+- Refuse a preview sync when the parent service GET fails (LIFE-12) ([6b37c67](https://github.com/sislelabs/kuso/commit/6b37c670fcbce9987e868cabfd95217ab62f0d03))
+- List envs live before the DeleteService cascade (LIFE-11) ([fd0cf75](https://github.com/sislelabs/kuso/commit/fd0cf75e0adb3871508e43c3706d2cd1ba115fca))
+- Clean an env-group clone's env-scoped Secret on delete (LIFE-10) ([1224fa6](https://github.com/sislelabs/kuso/commit/1224fa6dfad36716934f02b1e6040860eb319205))
+- Stop reporting degraded and scaled-to-zero envs as active (LIFE-09) ([c63efb9](https://github.com/sislelabs/kuso/commit/c63efb937b87441a1a11eeae1d10d75c7be7a83c))
+- Warn when a new env's rescoped service URLs have no target yet (LIFE-04) ([6b62bb1](https://github.com/sislelabs/kuso/commit/6b62bb1ffa45b7c45e6cbaafdf1afa4eeb682fdb))
+- Move every generated env host on a baseDomain change (LIFE-05) ([af828d7](https://github.com/sislelabs/kuso/commit/af828d7b4c11cb3881431796b30953b47feb38cd))
+- Reserve the control-plane host and check host claims cluster-wide (LIFE-02, LIFE-06, LIFE-07) ([ed8e1d0](https://github.com/sislelabs/kuso/commit/ed8e1d0e5647deb1736f09302dd2d6f9cde88e84))
+- Cache activator endpoint readiness per env (LIFE-03) ([3d85f76](https://github.com/sislelabs/kuso/commit/3d85f76801c23be9035b022acea77538be0e9937))
+- Cap the activator's dial-retry loop at the hold budget (LIFE-08) ([e85fcf2](https://github.com/sislelabs/kuso/commit/e85fcf22960a9b63260b78011be6c34b28499328))
+- Make wake scale up only a Deployment at 0 replicas (LIFE-01) ([37d76fb](https://github.com/sislelabs/kuso/commit/37d76fbded34c3665a55cd7e640e09dceb04b1e7))
+- Run Add's leftover-data preflight for env-group addon clones (DATA-10) ([cc371a3](https://github.com/sislelabs/kuso/commit/cc371a36992ae2579fe059192e4b4f7329577a57))
+- List and restore instance-shared tenants' per-database backups (DATA-06) ([1e83c16](https://github.com/sislelabs/kuso/commit/1e83c165cf23133d0ba06f065ad32d399247e656))
+- Snapshot addons referenced by secretKeyRef before deploy (DATA-05) ([1fee577](https://github.com/sislelabs/kuso/commit/1fee5775355b72e0cc7c6f87453df9e371ed05a8))
+- Restore, snapshot and download external Postgres through its DSN (DATA-07) ([2d2035e](https://github.com/sislelabs/kuso/commit/2d2035e799c1db82200a5297d5f1739654bf6c01))
+- Refuse restore for kinds without an automated restore (DATA-12) ([bf9ee05](https://github.com/sislelabs/kuso/commit/bf9ee0529ec6ad47d43c7742f5274b250db4a998))
+- Refuse to adopt a non-clone addon at the clone name; pipefail the seed (DATA-09, DATA-11) ([5591245](https://github.com/sislelabs/kuso/commit/55912459601efddf3c9a1267b47176ef083880ef))
+- Resolve instance addon databases the way Add named them; keep the password on re-provision (DATA-02, DATA-14) ([d2556dd](https://github.com/sislelabs/kuso/commit/d2556ddbc98bf2de17e5738c9af200dad1e3baed))
+- Withhold uncloned production addon conns from PR previews (DATA-03) ([130a898](https://github.com/sislelabs/kuso/commit/130a898b9277fd511aaf1d4880c9f56c64e4c035))
+- Withhold uncloned production conns from isolated envs on service propagation (DATA-03, DATA-04) ([b6b91c3](https://github.com/sislelabs/kuso/commit/b6b91c3582a534e56b32128750c0b36141d73d90))
+- Serialise addon env refresh per project and read addons live (DATA-13) ([46610ac](https://github.com/sislelabs/kuso/commit/46610ac600c2e6956dcb7b364de4f934511c5dd0))
+- Clear env subscription mirrors on addon delete and filter refresh by the service (DATA-08) ([d5b841a](https://github.com/sislelabs/kuso/commit/d5b841a72eda59bf00ec86a60d271aba291d4520))
+- Keep production secrets and conns off previews in addon env refresh (DATA-01, DATA-03, DATA-04) ([51456ee](https://github.com/sislelabs/kuso/commit/51456eed9c2f6df14d252b80b30f2e33cc683f77))
+- Use a unique delivery id in the dedup check test (BUILD-02) ([4a23795](https://github.com/sislelabs/kuso/commit/4a23795e94642f450372d21ac18d05f1bfd037bf))
+- Test that the webhook dedup check does not record the delivery (BUILD-02) ([1a658a2](https://github.com/sislelabs/kuso/commit/1a658a22184a5ec3d9389ed7b5211cd53f06a438))
+- Fetch a preview's PR head ref when its branch or SHA is not in the base repo (BUILD-12) ([571ffc3](https://github.com/sislelabs/kuso/commit/571ffc301dc81249c3c08c328d6b134d2c4cbb45))
+- Keep dry-run builds out of the image retention window (BUILD-11) ([e07a064](https://github.com/sislelabs/kuso/commit/e07a064dbc621f6cb2108af4285ecfd6dcc7e813))
+- Say when a succeeded build was not deployed anywhere (BUILD-10) ([b890cf4](https://github.com/sislelabs/kuso/commit/b890cf439135e575aea680b7807ddc5ef7558c84))
+- Order builds by a sub-second trigger stamp (BUILD-09) ([1706460](https://github.com/sislelabs/kuso/commit/17064607957d0d7913c2711cac4973aa11f499d4))
+- Re-read the build before stamping it running (BUILD-08) ([359bd90](https://github.com/sislelabs/kuso/commit/359bd90417a262b11765103df0fcb0c8efe693c3))
+- Let a running release hook finish when its build is cancelled (BUILD-07) ([d40fca9](https://github.com/sislelabs/kuso/commit/d40fca9986bc658230dcaafe347fd31bf3c0fcea))
+- Select and stamp build service labels with one clamp (BUILD-06, BUILD-13) ([ed2a70b](https://github.com/sislelabs/kuso/commit/ed2a70b2732d4c3fcb2dc3075973c691205189a2))
+- Bound promotion retries and never recreate a succeeded build's Job (BUILD-04) ([219393d](https://github.com/sislelabs/kuso/commit/219393d9855a57f5c40022dd2db27c0314c1df4a))
+- Scope atomic promotion waves by preview PR as well as branch (BUILD-03) ([70974fc](https://github.com/sislelabs/kuso/commit/70974fc4ca6922d543952933f822a32b59382f6f))
+- Record webhook deliveries for dedup only after dispatch succeeds (BUILD-02) ([909885c](https://github.com/sislelabs/kuso/commit/909885c543ae65fb004edf16559edf18527a97ee))
+- Ignore unmarked push builds when serving a PR preview (BUILD-01) ([542d509](https://github.com/sislelabs/kuso/commit/542d5095b43609894ec16284a77ebea4ad3efb80))
+- Limit project-scoped editors to repos the project already uses (AUTHZ-01) ([45b5c0f](https://github.com/sislelabs/kuso/commit/45b5c0f59f0d63926ac57c8c5b4ff802417cde0f))
+- Stop re-created project names inheriting the old project's data and history (AUTHZ-04) ([54f9e0b](https://github.com/sislelabs/kuso/commit/54f9e0b5eb96cb61a1ee711eb7ead1395daa6165))
+- Require project admin to move an addon's backup bucket (AUTHZ-02) ([829fbfb](https://github.com/sislelabs/kuso/commit/829fbfbc7418144b8cc67a45472ae5262ace6c75))
+- Keep pending sign-ups off repo probes, status, and token minting (AUTHZ-05) ([de83641](https://github.com/sislelabs/kuso/commit/de83641f0b03a7df5269899e2cccf3dc7962a029))
+- Confine proxied addon console cookies and sandbox its data documents (AUTHZ-03) ([e3fb022](https://github.com/sislelabs/kuso/commit/e3fb02237eacdea664d4e73136993126608539f5))
+- Apply the deployed-branch filter to deploy-hook ?branch= (AUTHZ-08) ([94bc670](https://github.com/sislelabs/kuso/commit/94bc67082ae6e155fb318e91477daa713ab252cb))
+- Use strict env ownership check when listing service pods (AUTHZ-07) ([fbba23a](https://github.com/sislelabs/kuso/commit/fbba23ac373a8eae44a00f3262a2d19692ff4f44))
+- Scope grant removal to the URL project (AUTHZ-06) ([a1527e4](https://github.com/sislelabs/kuso/commit/a1527e44ddae21beb7cc6cbff510e6d694db7fde))
 
 ### ✨ Features
-- Add an optional expected-list precondition to subscription PUTs (WEB-14) ([87386bd](https://github.com/sislelabs/kuso/commit/87386bdcfcf5d30410280de7255e4bd078171c8c))
-- Add a timestamp-bound drain signature header (LOOP-24) ([ba7d3f4](https://github.com/sislelabs/kuso/commit/ba7d3f4894456213d8b7a8049553e488bf57438f))
+- Add an optional expected-list precondition to subscription PUTs (WEB-14) ([8877057](https://github.com/sislelabs/kuso/commit/8877057feea9c725edc53e35c85ccf3abed22956))
+- Add a timestamp-bound drain signature header (LOOP-24) ([541d7f8](https://github.com/sislelabs/kuso/commit/541d7f8aa72ed0ab5d9def6c71f4d61f18aa7a8f))
 
 ### 🐛 Bug Fixes
-- Fix the --allow-unresolved-env help text placeholder (CLI-11) ([5b73581](https://github.com/sislelabs/kuso/commit/5b73581a24936838cdd6435adb136da2fc6391e7))
-- Fix false token-redeemed toast and stale SSH validation in node join (WEB-11, WEB-23) ([4a9c12c](https://github.com/sislelabs/kuso/commit/4a9c12cb76bdb71668fb32898d4d13f590f1812e))
-- Fix addon deep-links and stop closed overlays reopening (WEB-05, WEB-19) ([d95e048](https://github.com/sislelabs/kuso/commit/d95e04850db234ad98bcc211be12db5398e0ad91))
-- Fix the SetEventHook comment after the leader gate removal (LOOP-04) ([06f2c2e](https://github.com/sislelabs/kuso/commit/06f2c2e35253f8700268b15af98f756a17bea6d9))
+- Fix the --allow-unresolved-env help text placeholder (CLI-11) ([670a1fb](https://github.com/sislelabs/kuso/commit/670a1fbbc7dd5ac12ffe00e51cc5be8fa8184916))
+- Fix false token-redeemed toast and stale SSH validation in node join (WEB-11, WEB-23) ([e316a9e](https://github.com/sislelabs/kuso/commit/e316a9ec752487b8502e9b7480fe83c6e4abcf68))
+- Fix addon deep-links and stop closed overlays reopening (WEB-05, WEB-19) ([bb9dfb6](https://github.com/sislelabs/kuso/commit/bb9dfb6fd2ea3a76578a5fd90906be8c78e41639))
+- Fix the SetEventHook comment after the leader gate removal (LOOP-04) ([ecf5173](https://github.com/sislelabs/kuso/commit/ecf5173122de7442388d76cf9a4e859dfcc5bb0b))
 
 ### 🧹 Chores
-- Remove the stored token on remote delete and add kuso logout (CLI-15) ([6ce233e](https://github.com/sislelabs/kuso/commit/6ce233e6d0eade3bfb03d840b946377753f1a324))
+- Remove the stored token on remote delete and add kuso logout (CLI-15) ([c9932fa](https://github.com/sislelabs/kuso/commit/c9932fa1d194680ef580c41b6ce30ecf6813a3ac))
 
 ## [0.32.4] — 2026-11-03
 
 ### Other
-- Sync embedded install-cli.sh with hack/install-cli.sh ([876f226](https://github.com/sislelabs/kuso/commit/876f2262f05970b453dafa80737091eb16dd8a8c))
-- Stop the apply-updates drain from evicting its own pod ([72d7dc5](https://github.com/sislelabs/kuso/commit/72d7dc5e32f9cf55e20c2ea821164aa6e87c2be2))
+- Sync embedded install-cli.sh with hack/install-cli.sh ([77cee34](https://github.com/sislelabs/kuso/commit/77cee34ed3016f8e755acccfb5f17f2dd7327c7c))
+- Stop the apply-updates drain from evicting its own pod ([99169ba](https://github.com/sislelabs/kuso/commit/99169ba9aff484d9317272de2f81715e380e4d36))
 
 ## [0.32.3] — 2026-10-25
 
 ### Other
-- Bring the web UI to parity with the CLI ([4d0c26c](https://github.com/sislelabs/kuso/commit/4d0c26c10b237fd6c2decedcb0258ccf8b2e971a))
-- Return 404 for unknown env-group services and allow any-env audit lookups ([a049913](https://github.com/sislelabs/kuso/commit/a049913afc8c915da3e326e98ffcd7e6ec058237))
-- Bring the CLI to parity with the web UI ([bc0f83b](https://github.com/sislelabs/kuso/commit/bc0f83b332798fd5844528bdf79a11b32b5dd378))
-- Publish Windows CLI binaries and detect Git Bash in install-cli.sh ([5f989d3](https://github.com/sislelabs/kuso/commit/5f989d34e3cf78a1f30ea553c4785ffcb64da694))
+- Bring the web UI to parity with the CLI ([33f544e](https://github.com/sislelabs/kuso/commit/33f544ed12889df0ca3c4d8e2ace6fe3c2d0cc2f))
+- Return 404 for unknown env-group services and allow any-env audit lookups ([ccf3830](https://github.com/sislelabs/kuso/commit/ccf383035c3ec4e8010144524c183a6ae64a085c))
+- Bring the CLI to parity with the web UI ([6b5a28c](https://github.com/sislelabs/kuso/commit/6b5a28ca619f658890360f8961633e69a8a100d0))
+- Publish Windows CLI binaries and detect Git Bash in install-cli.sh ([0243587](https://github.com/sislelabs/kuso/commit/0243587953dc650e0041a0eec1d447b484051698))
 
 ## [0.32.2] — 2026-10-24
 
 ### 🐛 Bug Fixes
-- Fix GitHub App manifest and single-node buildkitd scheduling ([d3d9ae7](https://github.com/sislelabs/kuso/commit/d3d9ae793fb99eccc43756eedc3797f5643db667))
+- Fix GitHub App manifest and single-node buildkitd scheduling ([bfa1e90](https://github.com/sislelabs/kuso/commit/bfa1e90ee3965d7f404985a4b5504e1be723b3a5))
 
 ## [0.32.1] — 2026-10-22
 
 ### Other
-- Detect .NET projects and build them with buildpacks ([b0ca608](https://github.com/sislelabs/kuso/commit/b0ca608f8a842aa7fc025a95f462becce2413bc2))
+- Detect .NET projects and build them with buildpacks ([a357784](https://github.com/sislelabs/kuso/commit/a35778486f17cd97b6bc4cbc91398442ffaa779b))
 
 ## [0.32.0] — 2026-10-15
 
 ### Other
-- Clear git env before the pre-push hook runs Go tests ([9b40974](https://github.com/sislelabs/kuso/commit/9b40974d317557eedd34d7ea7da39f05bda58398))
-- Trust X-Forwarded-For only from the Traefik ingress pods ([1bb221e](https://github.com/sislelabs/kuso/commit/1bb221e084384aec5596a0e9d380b2d7bb50b02a))
-- Scope kuso-server RBAC, isolate the activator and verify release bundles ([40ff8af](https://github.com/sislelabs/kuso/commit/40ff8af4f2d3f12e31130ebdf6b95001970b89a6))
-- Keep production credentials and images out of non-production envs ([d5e65fc](https://github.com/sislelabs/kuso/commit/d5e65fcbce55eb56332bc5fa7bc7d181beab3334))
-- Stop one client IP locking out logins and stop leaking JWTs to addon UIs ([f9fd55f](https://github.com/sislelabs/kuso/commit/f9fd55f4c34dcac13da31d79cbb4a312271cf32c))
-- Keep fresh log lines on prune and stop one long line failing a batch ([3f09a36](https://github.com/sislelabs/kuso/commit/3f09a36f90dd47f1fec49d9b447d103d4ecdf2dc))
+- Clear git env before the pre-push hook runs Go tests ([b08b9c3](https://github.com/sislelabs/kuso/commit/b08b9c340e1e192909e958e4e10e6db00d5a952d))
+- Trust X-Forwarded-For only from the Traefik ingress pods ([4b4046f](https://github.com/sislelabs/kuso/commit/4b4046fc3f62f6a3517fcdfb49210d1da0c456da))
+- Scope kuso-server RBAC, isolate the activator and verify release bundles ([7f5d693](https://github.com/sislelabs/kuso/commit/7f5d6933a1422697db0b425bdcd5838bd02aca3d))
+- Keep production credentials and images out of non-production envs ([58e2422](https://github.com/sislelabs/kuso/commit/58e242257a3eca67d2672559eef115aee10f51cb))
+- Stop one client IP locking out logins and stop leaking JWTs to addon UIs ([6c3a8a8](https://github.com/sislelabs/kuso/commit/6c3a8a8df9fd067c7f763ccc80381192cb406191))
+- Keep fresh log lines on prune and stop one long line failing a batch ([5117499](https://github.com/sislelabs/kuso/commit/51174997f6f9ca8a17eef5d1effeef7933c5a15d))
 
 ### 🐛 Bug Fixes
-- Fix backup retention, sibling restores and instance PG connection setup ([ba1ca3c](https://github.com/sislelabs/kuso/commit/ba1ca3cf1d1f5bd3717e19a579d168db930713a3))
-- Fix cancel, rollback, image sweep and clone gaps in the build pipeline ([20980b8](https://github.com/sislelabs/kuso/commit/20980b86b50ca56d5ae700a0d31e4ee08d283503))
+- Fix backup retention, sibling restores and instance PG connection setup ([36ba6fb](https://github.com/sislelabs/kuso/commit/36ba6fb615f0f7988bd5494e35eb44062a361828))
+- Fix cancel, rollback, image sweep and clone gaps in the build pipeline ([af79695](https://github.com/sislelabs/kuso/commit/af79695c96621b6860b6185f16088e155e34c418))
 
 ## [0.31.0] — 2026-10-08
 
 ### Other
-- Stop one app's load from taking down the shared ingress ([90f4a0a](https://github.com/sislelabs/kuso/commit/90f4a0a13e485ffc0d5f5ec3bfb585c015a8d6f7))
+- Stop one app's load from taking down the shared ingress ([d727275](https://github.com/sislelabs/kuso/commit/d727275f4f098bf2d364dcb6b26cbb017e0f1c78))
 
 ## [0.30.0] — 2026-10-08
 
 ### Other
-- Make autoscaling speed configurable per service ([427130e](https://github.com/sislelabs/kuso/commit/427130ebf62dc53db3566a275fd7dc4f9437349e))
+- Make autoscaling speed configurable per service ([b4bcc7b](https://github.com/sislelabs/kuso/commit/b4bcc7bed8dc1111b480b938c408cb437f3e2b99))
 
 ## [0.29.0] — 2026-10-08
 
 ### Other
-- Sweep orphaned registry repos and keep audit rows without a user ([8dbaa93](https://github.com/sislelabs/kuso/commit/8dbaa930a98cc86d6da7c2eafc74a89a93657634))
-- Clear notifications without a confirmation step ([6890bee](https://github.com/sislelabs/kuso/commit/6890bee2ecbc5e624576de4cbbdfc8a84410c850))
-- Run the sandbox on port 80 and restart pods on a new image ([4177cf2](https://github.com/sislelabs/kuso/commit/4177cf27d2313c26ef59acb7dea41dea98baddcb))
-- Print http links for hosts served without TLS ([e75980e](https://github.com/sislelabs/kuso/commit/e75980e85847ff514bb9578ebc24e3b2249ffa5a))
-- Deploy GitHub repos without a GitHub App ([c2dc92d](https://github.com/sislelabs/kuso/commit/c2dc92d02aaa7b0dd6b085211c76aa3bb3879495))
-- Allow the GitHub App manifest form through the CSP ([c1ac4f3](https://github.com/sislelabs/kuso/commit/c1ac4f3b1c7ec7fdb2f0b96f54ec165166810849))
+- Sweep orphaned registry repos and keep audit rows without a user ([7304eab](https://github.com/sislelabs/kuso/commit/7304eabe0da58cfb4f7b84d23d4cd9958a4fb25a))
+- Clear notifications without a confirmation step ([984a88f](https://github.com/sislelabs/kuso/commit/984a88f4dc859b1188a4ffda23af7b002d48dda8))
+- Run the sandbox on port 80 and restart pods on a new image ([66eacda](https://github.com/sislelabs/kuso/commit/66eacda4c1caf9606ba5534ada943ecf01a4f89e))
+- Print http links for hosts served without TLS ([843b805](https://github.com/sislelabs/kuso/commit/843b8053b40abc651dbec5a1f83fd248723198f2))
+- Deploy GitHub repos without a GitHub App ([5e105ca](https://github.com/sislelabs/kuso/commit/5e105ca535fbf6d68e8f7baf67e58eadb67acbe8))
+- Allow the GitHub App manifest form through the CSP ([e430ab2](https://github.com/sislelabs/kuso/commit/e430ab24e56f1968a3f4187826e290cfa2544e16))
 
 ### ✨ Features
-- Add a Docker sandbox for end-to-end testing ([8a98b41](https://github.com/sislelabs/kuso/commit/8a98b412a33bf3b8026531007983adad787b9c18))
+- Add a Docker sandbox for end-to-end testing ([5904710](https://github.com/sislelabs/kuso/commit/590471068c43574fa13771d246e73dffe703237b))
 
 ### 🐛 Bug Fixes
-- Fix findings from the 2026-10-07 platform review ([0b1098b](https://github.com/sislelabs/kuso/commit/0b1098b5ee17b06e3ec3f82073f9b619d26b61d4))
+- Fix findings from the 2026-10-07 platform review ([f5a5b5d](https://github.com/sislelabs/kuso/commit/f5a5b5dc1aec5f7b2a97e47de89bd7215c7a03d2))
 
 ## [0.28.2] — 2026-10-03
 
 ### Other
-- Reject malformed refs and allow rebuilding an already-built commit ([0487b74](https://github.com/sislelabs/kuso/commit/0487b743576c776b7d54c6f1829b86051e154348))
+- Reject malformed refs and allow rebuilding an already-built commit ([c321bf9](https://github.com/sislelabs/kuso/commit/c321bf9e6056fadb8685b39669fa47fbd772bb27))
 
 ## [0.28.1] — 2026-10-03
 
 ### 🐛 Bug Fixes
-- Fix deploy lifecycle defects found by the e2e run ([81e340a](https://github.com/sislelabs/kuso/commit/81e340a07fff9306764af4f996b5ade5a3ba759d))
+- Fix deploy lifecycle defects found by the e2e run ([da57383](https://github.com/sislelabs/kuso/commit/da57383e769b29d22bf35e4b833490800f33be61))
 
 ## [0.28.0] — 2026-10-03
 
 ### ✨ Features
-- Add uptime checks with Discord down and recovered alerts ([c6fc977](https://github.com/sislelabs/kuso/commit/c6fc9770dd00653c5d6fb1b807b9158eabd0603e))
+- Add uptime checks with Discord down and recovered alerts ([e59c565](https://github.com/sislelabs/kuso/commit/e59c5654e61a73fd7865a2c140c3dc37a1269761))
 
 ## [0.27.8] — 2026-10-01
 
 ### Other
-- Clone build maps before handing a build to the detached promoter ([c89c321](https://github.com/sislelabs/kuso/commit/c89c32161b414ac9b1229e16bca10070ac7fe5ae))
-- Guard charts against null blocks and tighten CLI and MCP output ([6bab624](https://github.com/sislelabs/kuso/commit/6bab6247f84c580cd4a380fa0eb785b8886c7b39))
-- Show query failures and fix small contract bugs in the web UI ([3d4ca65](https://github.com/sislelabs/kuso/commit/3d4ca652a212dc82e27524b42776273d6d0208b5))
-- Recover goroutine panics and fix retries, leaks and sweeps in background loops ([9c324e4](https://github.com/sislelabs/kuso/commit/9c324e42e85662746e2c3f55c736ffbac3708b94))
-- Run backup-script tests under bash before busybox ([d832987](https://github.com/sislelabs/kuso/commit/d8329876af64e2643c848784b923b491e010e3e0))
+- Clone build maps before handing a build to the detached promoter ([85cbeda](https://github.com/sislelabs/kuso/commit/85cbeda27ab24c17c3243593723dbf187ccce5b5))
+- Guard charts against null blocks and tighten CLI and MCP output ([92f1ff4](https://github.com/sislelabs/kuso/commit/92f1ff4d1babe5974ac538ed08b066e615dd3285))
+- Show query failures and fix small contract bugs in the web UI ([2db576f](https://github.com/sislelabs/kuso/commit/2db576fcdb8e2023ca06fc519c9d464a5cdea218))
+- Recover goroutine panics and fix retries, leaks and sweeps in background loops ([60172a1](https://github.com/sislelabs/kuso/commit/60172a1af4e122d23ac3b6a6a629878b0391e16e))
+- Run backup-script tests under bash before busybox ([8d07599](https://github.com/sislelabs/kuso/commit/8d07599f9371c2c4b783b3a84cbc49fb413b646f))
 
 ### 🐛 Bug Fixes
-- Fix backup download status, secret overwrite and config exposure in data paths ([d32ecd1](https://github.com/sislelabs/kuso/commit/d32ecd10d2a766c38b29898e69487d012bc9890d))
-- Fix CLI dry-run, confirmations and docs drift; gate releases on CI ([a00e533](https://github.com/sislelabs/kuso/commit/a00e53324d18611a6a989c56efaf526f9bf31b70))
-- Fix confirm dialog, stale canvas and lossy settings forms in the web UI ([682ffaa](https://github.com/sislelabs/kuso/commit/682ffaa27f52a4ea69edbc460305ba24eb551254))
-- Fix builds, log streams, addons and settings writes in server background paths ([c5a750e](https://github.com/sislelabs/kuso/commit/c5a750edb85afa98c29f26dc311ee7144eb1cbc6))
-- Fix service rename, revision revert and name limits in the control plane ([c96da3b](https://github.com/sislelabs/kuso/commit/c96da3bb0809f343b0f0e67852b799428422cfa9))
-- Fix chart churn, shared-disk rollouts and cron env in operator charts ([01e1836](https://github.com/sislelabs/kuso/commit/01e18368d6f5ba43a82a4b28f5cc8c6b5be1739d))
+- Fix backup download status, secret overwrite and config exposure in data paths ([0c5cda2](https://github.com/sislelabs/kuso/commit/0c5cda2bd55bbee14af45b4241cbb0f4552cf66d))
+- Fix CLI dry-run, confirmations and docs drift; gate releases on CI ([50c1583](https://github.com/sislelabs/kuso/commit/50c15835f630d8426b5eef0f002e4d0f2dae0fe3))
+- Fix confirm dialog, stale canvas and lossy settings forms in the web UI ([0494f6f](https://github.com/sislelabs/kuso/commit/0494f6f10d0223c4dec0e415c3b6662445b1b5a7))
+- Fix builds, log streams, addons and settings writes in server background paths ([6c66562](https://github.com/sislelabs/kuso/commit/6c6656278011540e757628fea4e79f672661e670))
+- Fix service rename, revision revert and name limits in the control plane ([c0842c3](https://github.com/sislelabs/kuso/commit/c0842c361a13268d1c3bef67ea085e1faefd7801))
+- Fix chart churn, shared-disk rollouts and cron env in operator charts ([37afb67](https://github.com/sislelabs/kuso/commit/37afb67b8e32e9b5da8b733586306c765d2b9cb2))
 
 ### 🧹 Chores
-- Remove July review docs superseded by the consolidated open-findings list ([c034ce7](https://github.com/sislelabs/kuso/commit/c034ce74090ff7ef1b3936575ce3d87cc10d3d9a))
+- Remove July review docs superseded by the consolidated open-findings list ([12fd19c](https://github.com/sislelabs/kuso/commit/12fd19c5e19e32a6f068e57277f33ce3dcbc7880))
 
 ## [0.27.7] — 2026-09-30
 
 ### Other
-- Keep live build logs and say when a build log has expired ([8c60ba3](https://github.com/sislelabs/kuso/commit/8c60ba319b6895cc91520cc2cec2bebc122e3661))
-- Let kuso-server read cert-manager Certificates ([ddb9308](https://github.com/sislelabs/kuso/commit/ddb9308a70af6961022ba06b0853a94a7b1cffc0))
+- Keep live build logs and say when a build log has expired ([25e23be](https://github.com/sislelabs/kuso/commit/25e23be163d446689091c8f3207b9ed887193e49))
+- Let kuso-server read cert-manager Certificates ([bc4eb3e](https://github.com/sislelabs/kuso/commit/bc4eb3e3442967c316b1f52b0701720983b2961d))
 
 ## [0.27.6] — 2026-09-30
 
 ### Other
-- Find node-local data from PVCs instead of listing PersistentVolumes ([4c00978](https://github.com/sislelabs/kuso/commit/4c00978aec4b94f113d8e7af303014b4267bd4ec))
+- Find node-local data from PVCs instead of listing PersistentVolumes ([e2ec6fa](https://github.com/sislelabs/kuso/commit/e2ec6facc867b92b1b2c63ace00323460d1f7f78))
 
 ## [0.27.5] — 2026-09-30
 
 ### Other
-- Harden rollback, add restart and release retry, surface build state ([a476045](https://github.com/sislelabs/kuso/commit/a47604599c321af0f288d58cb783e2478650f20b))
-- Purge stale data when creating a PR preview addon clone ([3907802](https://github.com/sislelabs/kuso/commit/3907802913ee16b8f7398d9b8cc3f636bef3cf78))
-- Confirm destructive maintenance actions and show backup, orphan and update state ([734ef6f](https://github.com/sislelabs/kuso/commit/734ef6f61a0f8a7f684ac15ec84b3481613a7060))
-- Guard addon data on re-add, node removal and orphan cleanup ([8e88f8b](https://github.com/sislelabs/kuso/commit/8e88f8b64f8e079699d4b8617c130fe8aae9d3d4))
-- Make non-production sleep a toggle in service settings ([b9d3a40](https://github.com/sislelabs/kuso/commit/b9d3a40b03d5ac94ab72f499e7f50661f2d402c3))
-- Open onboarding to editors and tidy GitHub and addon flows ([89a0921](https://github.com/sislelabs/kuso/commit/89a0921b103d8b3a4897b39b41ea71db09524790))
-- Wire build-history cleanup into service delete ([07ee3f3](https://github.com/sislelabs/kuso/commit/07ee3f3329281c1c437e282d7e3c839731678898))
-- Mask cron failure webhooks and audit destructive deletes ([bfd31f3](https://github.com/sislelabs/kuso/commit/bfd31f3e9b42fd65f766f1478384366e2048c065))
-- Reclaim preview volumes, external addon secrets and build history on delete ([3ff2414](https://github.com/sislelabs/kuso/commit/3ff2414e879d9bc02a03877610576b52e304e6ed))
-- Show live build, release failures and config history on Deployments ([7ac6bf7](https://github.com/sislelabs/kuso/commit/7ac6bf75272dc93c906b3e55538aae30daa865e2))
+- Harden rollback, add restart and release retry, surface build state ([ead51ea](https://github.com/sislelabs/kuso/commit/ead51ea5126ba1eef5daa1e1f47e304128f9bc10))
+- Purge stale data when creating a PR preview addon clone ([61d0fe0](https://github.com/sislelabs/kuso/commit/61d0fe01d99f11103dd40f0c5ab01901543dff8b))
+- Confirm destructive maintenance actions and show backup, orphan and update state ([a177a32](https://github.com/sislelabs/kuso/commit/a177a32990cd684fc397eee6f9ead668b90fcde1))
+- Guard addon data on re-add, node removal and orphan cleanup ([04e62c7](https://github.com/sislelabs/kuso/commit/04e62c7fb6fa53f2b877fa325fd47f6f988a83fd))
+- Make non-production sleep a toggle in service settings ([402eff8](https://github.com/sislelabs/kuso/commit/402eff8c420c13a5fd153941365d5cac4e98ee7a))
+- Open onboarding to editors and tidy GitHub and addon flows ([42e68ad](https://github.com/sislelabs/kuso/commit/42e68ad5e515d4e636d081c0b3e678212d4a9265))
+- Wire build-history cleanup into service delete ([361b870](https://github.com/sislelabs/kuso/commit/361b870ad251d87b337e5aff479d862e23ac30d8))
+- Mask cron failure webhooks and audit destructive deletes ([ea94262](https://github.com/sislelabs/kuso/commit/ea94262a2b614a04a7490b371bbb1f318387ff75))
+- Reclaim preview volumes, external addon secrets and build history on delete ([918d1fb](https://github.com/sislelabs/kuso/commit/918d1fb16e095f158d69060c0d865f9a9f47ec44))
+- Show live build, release failures and config history on Deployments ([325cf18](https://github.com/sislelabs/kuso/commit/325cf1876b0b6ac8456ff92b105ad8c12d8d9426))
 
 ### ✨ Features
-- Add restart, wake and crash banner to the service overlay ([41e5b9d](https://github.com/sislelabs/kuso/commit/41e5b9d031f246ad1d9b3fd1e47ad895d55e7c3b))
+- Add restart, wake and crash banner to the service overlay ([e7bddae](https://github.com/sislelabs/kuso/commit/e7bddae2240f94d17b061021bbf62300c5fb8591))
 
 ### 🐛 Bug Fixes
-- Fix the overlay render loop and tidy live-build and backup rows ([e0949e8](https://github.com/sislelabs/kuso/commit/e0949e8c754643fcacf95c01f106764e814596ad))
+- Fix the overlay render loop and tidy live-build and backup rows ([6ab496b](https://github.com/sislelabs/kuso/commit/6ab496b693df8c3eabd21ec5fbb323fd8bb0c2e0))
 
 ## [0.27.4] — 2026-09-29
 
 ### Other
-- Simplify the Variables tab into one list ([fde8787](https://github.com/sislelabs/kuso/commit/fde8787b1a8f4dee7b5b7f1d905ea9bfce087f67))
+- Simplify the Variables tab into one list ([beb92a2](https://github.com/sislelabs/kuso/commit/beb92a2f7aa5d74a4fa9e85bf19ff5c39868dc48))
 
 ## [0.27.3] — 2026-09-29
 
 ### Other
-- Give cron and run pods public egress, fix instance SQL browser ([a9c5591](https://github.com/sislelabs/kuso/commit/a9c559118ed2567868a031c22a9f355896c36bfc))
+- Give cron and run pods public egress, fix instance SQL browser ([ba2f6db](https://github.com/sislelabs/kuso/commit/ba2f6dba392fa3da2ba9359ff8c0ea5126fd157f))
 
 ## [0.27.2] — 2026-09-28
 
 ### Other
-- Fill project and service into crash-card fix commands ([0eff765](https://github.com/sislelabs/kuso/commit/0eff765e164f672b1ff49259c6d009ad771029b9))
+- Fill project and service into crash-card fix commands ([d1a6c09](https://github.com/sislelabs/kuso/commit/d1a6c09ca4e65bebb7cbfee3b2e74c63f67d2c89))
 
 ## [0.27.1] — 2026-09-28
 
 ### Other
-- Watch pods in every namespace for crash alerts, skip Job pods ([f5b6744](https://github.com/sislelabs/kuso/commit/f5b6744d301c4e3aedad9d0375e63ad2d2977179))
+- Watch pods in every namespace for crash alerts, skip Job pods ([17763e8](https://github.com/sislelabs/kuso/commit/17763e80ce0a61df21450ef4538a2b5a1f320f53))
 
 ## [0.27.0] — 2026-09-28
 
 ### Other
-- Run addon admin commands on the CloudNativePG primary ([d5965bf](https://github.com/sislelabs/kuso/commit/d5965bf234c7c810fd5c56a330a9eaf892d923b1))
-- Map compose env by variable shape and diagnose missing capabilities ([bb00193](https://github.com/sislelabs/kuso/commit/bb00193253958fa8588fc351fb575ec5ceb7f158))
-- Alert on 5xx rate, p95 latency, certificate expiry and DNS mismatch ([25ec5a3](https://github.com/sislelabs/kuso/commit/25ec5a393f6422b95ab349bc20c801d952262f68))
-- Let kuso-server delete the namespaces it creates ([da163f9](https://github.com/sislelabs/kuso/commit/da163f98b305d770e5b5ed1085b7c119fc03d498))
+- Run addon admin commands on the CloudNativePG primary ([e7eb048](https://github.com/sislelabs/kuso/commit/e7eb048cad65089043f8e0a6de065e56dcc5cdb5))
+- Map compose env by variable shape and diagnose missing capabilities ([c4c7e88](https://github.com/sislelabs/kuso/commit/c4c7e8827576a91049a69e896131f30faadb586b))
+- Alert on 5xx rate, p95 latency, certificate expiry and DNS mismatch ([df26f84](https://github.com/sislelabs/kuso/commit/df26f840c5373b60159b54b5bc439a1515f003d7))
+- Let kuso-server delete the namespaces it creates ([3ea5df6](https://github.com/sislelabs/kuso/commit/3ea5df673ed0adb2bb7c91b99eefbc3fe6769224))
 
 ### ✨ Features
-- Add watch paths, private registries, CI gating, plan diffs, DX fixes ([ee8d9da](https://github.com/sislelabs/kuso/commit/ee8d9da43ee91ef806ba40258b6f02289e6120e2))
-- Add log drains and a metrics export endpoint ([e83531b](https://github.com/sislelabs/kuso/commit/e83531b23ee7921235f323e4f76d082e7f78e984))
+- Add watch paths, private registries, CI gating, plan diffs, DX fixes ([daf8348](https://github.com/sislelabs/kuso/commit/daf8348f17829cae7c9f3539126027457ae43a26))
+- Add log drains and a metrics export endpoint ([460c768](https://github.com/sislelabs/kuso/commit/460c7683ba587b7639e5d90ea44a3fee2191ccfb))
 
 ## [0.26.18] — 2026-09-28
 
 ### Other
-- Reap snapshot Jobs and report shared-key resyncs ([538a7de](https://github.com/sislelabs/kuso/commit/538a7de6ab3eb4cebdb111a15c2fddf5802ad48f))
+- Reap snapshot Jobs and report shared-key resyncs ([4bd2408](https://github.com/sislelabs/kuso/commit/4bd2408eda45f4e2265f47543e273ecd97ae97ae))
 
 ## [0.26.17] — 2026-09-28
 
 ### Other
-- Match wildcard hosts on wake, heal old clones, size marketplace apps ([3021b86](https://github.com/sislelabs/kuso/commit/3021b8642fca0006d1376ced39ee897755f51805))
-- Pick the pg_dump client by server version in backups and snapshots ([876cf93](https://github.com/sislelabs/kuso/commit/876cf936c5fa572bc556267dd5fbe6516c18d74b))
-- Retry a failed release Job instead of reusing its failure ([b84e2e6](https://github.com/sislelabs/kuso/commit/b84e2e60d7a6b2ac67460b933b4fa049b47f5ef5))
-- Report an unset subscription as everything it mounts ([75760d5](https://github.com/sislelabs/kuso/commit/75760d55491d712aca8760a02e107ebb10850c89))
+- Match wildcard hosts on wake, heal old clones, size marketplace apps ([b7a93ad](https://github.com/sislelabs/kuso/commit/b7a93adcc762460a8f68ed385a9bac6c5851fd71))
+- Pick the pg_dump client by server version in backups and snapshots ([3b5ee84](https://github.com/sislelabs/kuso/commit/3b5ee8418ed7f62f1a74acf85f228a9da4210446))
+- Retry a failed release Job instead of reusing its failure ([a2a6070](https://github.com/sislelabs/kuso/commit/a2a6070977780ed204d1a2a8e3703b510223cd5f))
+- Report an unset subscription as everything it mounts ([cc4a698](https://github.com/sislelabs/kuso/commit/cc4a698f962566c9451f22252a1bf6d37fc7ec41))
 
 ## [0.26.16] — 2026-09-28
 
 ### Other
-- Finish project delete cleanup when a leftover can't be removed ([c8721ed](https://github.com/sislelabs/kuso/commit/c8721ed158b91a68c1e926e419f8965ffe6382c8))
+- Finish project delete cleanup when a leftover can't be removed ([e0728a8](https://github.com/sislelabs/kuso/commit/e0728a8a90c1c6dbf5378da2bcfb59a1fe083f19))
 
 ## [0.26.15] — 2026-09-28
 
 ### Other
-- Fall back to v1 Endpoints when EndpointSlices are forbidden ([ec83980](https://github.com/sislelabs/kuso/commit/ec839807030a74904de14ceed8d0b403fb842cb1))
+- Fall back to v1 Endpoints when EndpointSlices are forbidden ([25b8b92](https://github.com/sislelabs/kuso/commit/25b8b92363c90a4a56721287bce33bbf223ea906))
 
 ## [0.26.14] — 2026-09-28
 
 ### Other
-- Route user /healthz to the app and read readiness from EndpointSlices ([8dc86ac](https://github.com/sislelabs/kuso/commit/8dc86acee2c8159f1088dbe661613ffb53c5e1b7))
+- Route user /healthz to the app and read readiness from EndpointSlices ([b49b1ad](https://github.com/sislelabs/kuso/commit/b49b1ad760076daf3c156b286c72d7142d5ad550))
 
 ## [0.26.13] — 2026-09-28
 
 ### Other
-- Give new services a default pod size ([3ce96a1](https://github.com/sislelabs/kuso/commit/3ce96a18563aaf412992a8b01e78768634ee3386))
-- Sleep non-production envs by default and allow sleep with autoscaling ([1a8e917](https://github.com/sislelabs/kuso/commit/1a8e917e0d561001c4ab3c6bd0e11bb051c3c854))
-- Drop a native env clone's conn Secret and data PVCs on delete ([76b7935](https://github.com/sislelabs/kuso/commit/76b7935f13d003a14bc087237b34305b9fb8e716))
+- Give new services a default pod size ([70c8c47](https://github.com/sislelabs/kuso/commit/70c8c47a804c58bbc7cd5156b8352e600ec99b50))
+- Sleep non-production envs by default and allow sleep with autoscaling ([148a7d6](https://github.com/sislelabs/kuso/commit/148a7d602c0bcb29e19a95d07cee0cb44c41af51))
+- Drop a native env clone's conn Secret and data PVCs on delete ([52c15c6](https://github.com/sislelabs/kuso/commit/52c15c6fabb7eab7c410a6dcef9001ebdc626a79))
 
 ### 🐛 Bug Fixes
-- Fix the remaining e2e findings and record revisions for all edits ([fc982f2](https://github.com/sislelabs/kuso/commit/fc982f2c735b96a760db1408fce11aab07ec590d))
+- Fix the remaining e2e findings and record revisions for all edits ([1e64b71](https://github.com/sislelabs/kuso/commit/1e64b71c6aed2525c821c99d6fd0f5e5fe2ec748))
 
 ## [0.26.12] — 2026-09-28
 
 ### Other
-- Stop Discord cards repeating themselves; fix env-group release race ([5879267](https://github.com/sislelabs/kuso/commit/58792675a20c1abcce5587a35cb22d80f70df7c6))
+- Stop Discord cards repeating themselves; fix env-group release race ([3b6b46c](https://github.com/sislelabs/kuso/commit/3b6b46cb00545929f6f4c3d47a65c4ed9c0a2a67))
 
 ## [0.26.11] — 2026-09-28
 
 ### Other
-- Report shared-secret subscribers and correct the skill's defaults ([8ff382b](https://github.com/sislelabs/kuso/commit/8ff382b1691d68bff677e8b301892cf567f0bcee))
-- Explain release-hook failures and drop clone tokens on every exit ([543ca48](https://github.com/sislelabs/kuso/commit/543ca483fca13a737872ac3441893bc1733eacbd))
-- Isolate PR previews from production addons and shared secrets ([2956754](https://github.com/sislelabs/kuso/commit/2956754a98f723f956002fcd24ac7a0be151f12c))
-- Delete env-group clone services through DeleteService ([f22deb6](https://github.com/sislelabs/kuso/commit/f22deb6b49e5644e9d796f597b2a3c7c47d23a58))
-- Seed env DB clones with a version-matched pg_dump ([ba38d83](https://github.com/sislelabs/kuso/commit/ba38d834a96b23f95de09d088b974c988cffda0b))
+- Report shared-secret subscribers and correct the skill's defaults ([24181cb](https://github.com/sislelabs/kuso/commit/24181cbf466b6d35d9f1c1fb74d0e243f1f719db))
+- Explain release-hook failures and drop clone tokens on every exit ([669b5b7](https://github.com/sislelabs/kuso/commit/669b5b7fd0a11c028c98f34739136aed180a054e))
+- Isolate PR previews from production addons and shared secrets ([95ec799](https://github.com/sislelabs/kuso/commit/95ec799190850cae6c2512c140cea37629a3e28a))
+- Delete env-group clone services through DeleteService ([0d8b924](https://github.com/sislelabs/kuso/commit/0d8b924752321540f83c2599b504cfa32d076b1c))
+- Seed env DB clones with a version-matched pg_dump ([f4c1f59](https://github.com/sislelabs/kuso/commit/f4c1f59d318bd6aeb110391823ea438d9faf4ee1))
 
 ## [0.26.10] — 2026-09-28
 
 ### Other
-- Wait for addons before kuso run and cron commands start ([c33bb25](https://github.com/sislelabs/kuso/commit/c33bb254fbe31bb61a476a81106fbffd19c5ac15))
-- Put a plain one-line summary in the Discord message content ([7299a57](https://github.com/sislelabs/kuso/commit/7299a57015ba7c51ac7ec0dcc283dd7232e589c9))
+- Wait for addons before kuso run and cron commands start ([65dbec9](https://github.com/sislelabs/kuso/commit/65dbec9414efc3b34cd7ea6cb76dc7082be6476d))
+- Put a plain one-line summary in the Discord message content ([1cfe7cd](https://github.com/sislelabs/kuso/commit/1cfe7cd33a10a65a7f1f2cfa4de02bee6c82316f))
 
 ### 🐛 Bug Fixes
-- Fix server-side addon access for custom-namespace projects ([80e0988](https://github.com/sislelabs/kuso/commit/80e0988a1f381c2513973700ed328fc3d8d8ec4b))
-- Fix env isolation, seed networking and multi-repo service add ([e2ebf54](https://github.com/sislelabs/kuso/commit/e2ebf54cc3fb01aed168bfb58c024907ee502525))
+- Fix server-side addon access for custom-namespace projects ([2bb29f9](https://github.com/sislelabs/kuso/commit/2bb29f9d6a68f475de217693a87af76a48a37960))
+- Fix env isolation, seed networking and multi-repo service add ([780a899](https://github.com/sislelabs/kuso/commit/780a89905f1722a785137c49c9971dcff93dc063))
 
 ## [0.26.9] — 2026-09-28
 
 ### Other
-- Reclaim PVCs, conn and TLS secrets on env-group delete ([f45889e](https://github.com/sislelabs/kuso/commit/f45889e59d2cd5af746ef3b9001ceb34150f327b))
+- Reclaim PVCs, conn and TLS secrets on env-group delete ([c99af34](https://github.com/sislelabs/kuso/commit/c99af349e78903b00cb5917faf2a46c3c4f2746e))
 
 ## [0.26.8] — 2026-09-28
 
 ### Other
-- Redesign notification cards and fix delivery bugs ([7f511d5](https://github.com/sislelabs/kuso/commit/7f511d512b1606b82530fe7f1376ec767c3661c2))
+- Redesign notification cards and fix delivery bugs ([0215d2a](https://github.com/sislelabs/kuso/commit/0215d2a6f89d3e80801814d45bbeb4945496a95f))
 
 ### 🐛 Bug Fixes
-- Fix(builds): backfill the hold stamp on upgrade, correct the third OOM surface ([3789c9a](https://github.com/sislelabs/kuso/commit/3789c9aa0199fb95977297315530474892ece26a))
-- Fix(builds): bound the promotion hold, cap BuildKit parallelism, correct the OOM advice ([f9337f6](https://github.com/sislelabs/kuso/commit/f9337f6574959d963bc7334a56e60477b7d97192))
+- Fix(builds): backfill the hold stamp on upgrade, correct the third OOM surface ([08ebf8b](https://github.com/sislelabs/kuso/commit/08ebf8b4877c741b3676a6e978da055242469a25))
+- Fix(builds): bound the promotion hold, cap BuildKit parallelism, correct the OOM advice ([2908f3a](https://github.com/sislelabs/kuso/commit/2908f3aa7dfdd875a0f5df3e95acf4b40fc33077))
 
 ### 👷 CI
-- Ci: remove the tag-triggered release workflow ([1273f56](https://github.com/sislelabs/kuso/commit/1273f56317d717853914bb4ba28be11ceb9a929d))
+- Ci: remove the tag-triggered release workflow ([3b6db19](https://github.com/sislelabs/kuso/commit/3b6db19b72cc8d6a82516b96557296a277d47288))
 
 ## [0.26.7] — 2026-09-23
 
 ### Other
-- Validate addon version and cron image to block helm manifest injection ([0eafefc](https://github.com/sislelabs/kuso/commit/0eafefc315c5ac5df356e107faf4b76b9a301661))
+- Validate addon version and cron image to block helm manifest injection ([c89e7a2](https://github.com/sislelabs/kuso/commit/c89e7a26e2e04631905dd17a3cc3de583266ce1f))
 
 ### ⚡ Performance
-- Perf(health): keep helm release Secrets out of the Secret informer ([87e4c96](https://github.com/sislelabs/kuso/commit/87e4c96e8a2b1f28df878d7f80570ac5c304ec5a))
-- Perf(health): stop listing every Secret payload on each reconcile scan ([83838d6](https://github.com/sislelabs/kuso/commit/83838d6a4b4ce13250cd151e5a14669679c41524))
+- Perf(health): keep helm release Secrets out of the Secret informer ([347a0fe](https://github.com/sislelabs/kuso/commit/347a0fe01a9f294d4b62df3c3a51e28c6ab00ac3))
+- Perf(health): stop listing every Secret payload on each reconcile scan ([2c4bcf4](https://github.com/sislelabs/kuso/commit/2c4bcf41b32d96d5a5c01c1f85e1255d8bb1deb2))
 
 ### 🐛 Bug Fixes
-- Fix(web): show an error state when a query fails ([a48a04c](https://github.com/sislelabs/kuso/commit/a48a04ceaa68ae12241a25165945afa6a3531a6d))
-- Fix(cli): add get crons and show false for unsuspended crons ([b4c19f0](https://github.com/sislelabs/kuso/commit/b4c19f07d26a73775dbe6ab097409792ee5bcec4))
-- Fix(cli): parse day and week units in logs search --since/--until ([cdc2550](https://github.com/sislelabs/kuso/commit/cdc2550d10e20be6f6c6551702dd88dcda762eb2))
-- Fix(cli): honour -o on notifications list and get ([19a52ce](https://github.com/sislelabs/kuso/commit/19a52cee16e59eb33cb5cc9ca84a84b0dd70d0f8))
-- Fix(cli): add run list so it no longer creates a run ([4f9bf1f](https://github.com/sislelabs/kuso/commit/4f9bf1f24c5512b6deafd1d0cf91b10272274253))
-- Fix(cli): reject unknown subcommands and stray positional args ([77d0c13](https://github.com/sislelabs/kuso/commit/77d0c133ad6bb6bcac635dcf6b0a1be6a5657c5e))
-- Fix(api): honour repo.defaultBranch on service create ([c920b3a](https://github.com/sislelabs/kuso/commit/c920b3abe6b57de3535ff8e1a5fe760977d8d2e7))
-- Fix(web): say the Variables tab edits service-wide values ([4a2c856](https://github.com/sislelabs/kuso/commit/4a2c856359e10b3bbb39e1f6c02a57aac7a14a18))
-- Fix(api): keep unsent pooler fields on addon update ([829cac8](https://github.com/sislelabs/kuso/commit/829cac8e2203f4005151fbc153229b548d5fa473))
-- Fix(web): wrap cluster config saves in the settings envelope ([754ac42](https://github.com/sislelabs/kuso/commit/754ac42b333a5e82e43859990e4ae45a6ec084bc))
-- Fix(web): send admin password reset to the password route ([f264329](https://github.com/sislelabs/kuso/commit/f264329ef386b34c70137ad84628f245ecc61f26))
-- Fix(operator): normalise volume accessMode and reject unknown values ([ec3c6d6](https://github.com/sislelabs/kuso/commit/ec3c6d67d88ef7c759588869ca3171dc45ce4285))
-- Fix(operator): gate env PDB and topology spread on the replica floor ([ef9508f](https://github.com/sislelabs/kuso/commit/ef9508fa086e55670b3b8e592380ec15865a749c))
-- Fix(operator): route custom-namespace sleep/stop ingress to a reachable activator ([f6961ba](https://github.com/sislelabs/kuso/commit/f6961ba3b944a1ab7946933660a9db47f94e1b1a))
-- Fix(operator): declare the repo fields the server writes in the CRD schemas ([9b594eb](https://github.com/sislelabs/kuso/commit/9b594eb307d017dc6227f8a966412e2d37047db5))
-- Fix(imagerelease): run release hooks off the heartbeat tick ([5359bc3](https://github.com/sislelabs/kuso/commit/5359bc349c6fed8c128e957af6061136c81a5fd5))
-- Fix(backups): alert when backup health can't read a check for 3 ticks ([a983424](https://github.com/sislelabs/kuso/commit/a983424fc352f60fcfd3e77b1220e92fa8351568))
-- Fix(backups): sync custom-namespace S3 secret copies on settings save ([ec4fb6a](https://github.com/sislelabs/kuso/commit/ec4fb6aa707642bab41578a00cc368c286f63c25))
-- Fix(backups): keep backup health state when an apiserver read fails ([98f345f](https://github.com/sislelabs/kuso/commit/98f345fcea3425c4be95e3dfbc46da180059ced0))
-- Fix(backups): list the newest backups instead of the oldest 1000 keys ([9bb9857](https://github.com/sislelabs/kuso/commit/9bb98579a7118ed2fd8ab96b4f4345ed23998e36))
-- Fix(activator): stamp last-activity before scaling a woken service up ([c0f353d](https://github.com/sislelabs/kuso/commit/c0f353dfe4def6dbcbeb59604eaf81397e387d9c))
-- Fix(runs): garbage-collect finished KusoRuns and skip them in the poller ([2b87104](https://github.com/sislelabs/kuso/commit/2b87104246b8bafd2b1e73910b2a8020a8df0126))
-- Fix(builds): stop the orphan sweep reaping live helm releases ([a18b067](https://github.com/sislelabs/kuso/commit/a18b067960b99bb552a55d80a27204e01870fa59))
-- Fix(errors): match error class names such as TypeError ([6e83682](https://github.com/sislelabs/kuso/commit/6e836828be528e629e8c81c7a6b6c752e3a81c26))
-- Fix(errors): let errorscan catch up instead of trailing the prune edge ([6a8e721](https://github.com/sislelabs/kuso/commit/6a8e721f5b30822a259400901c42e1a62d909f1d))
-- Fix(errors): look up error groups by the FQ service name ([44553bf](https://github.com/sislelabs/kuso/commit/44553bfc919102c3dfb085cf7b48a10b0b8c65ce))
-- Fix(logship): ship each container's log once instead of re-tailing it ([34d2d20](https://github.com/sislelabs/kuso/commit/34d2d20b3cff0fd30f1fb7f4f095cebe1ebb1828))
-- Fix(backups): make retention prune delete expired backups ([2da9f19](https://github.com/sislelabs/kuso/commit/2da9f197090713902aff63f9ac8820c10acbce53))
-- Fix(cli): show the addon source for addon-supplied env vars ([23f4ff8](https://github.com/sislelabs/kuso/commit/23f4ff82520f7d491167fab7dd966f015fa2c2cf))
-- Fix(web): keep addon and managed vars out of bulk env edits ([1325161](https://github.com/sislelabs/kuso/commit/13251619b065ce6a5afb85c67590a84421178c15))
-- Fix(github): refuse a preview whose database clone fails ([44769a7](https://github.com/sislelabs/kuso/commit/44769a72f5fd62e7e57b99ff247f3b9f7522465b))
-- Fix(addons): refuse isolated envs whose explicit refs would stay on production ([f71bdee](https://github.com/sislelabs/kuso/commit/f71bdeeffaa6998df8428d19912ba931e3c312ab))
-- Fix(addons): stop mounting sibling addons that share a subscribed prefix ([72d3cff](https://github.com/sislelabs/kuso/commit/72d3cffd0a9900f15fc3597e787d2580e9acad7b))
-- Fix(spec): keep service crons out of apply prune and export ([4f62b84](https://github.com/sislelabs/kuso/commit/4f62b846cd3a1abd91cb138ae3f57934a8adb922))
-- Fix(spec): keep env-scoped clones out of apply prune and export ([d4bbab8](https://github.com/sislelabs/kuso/commit/d4bbab86acce32845a1e42572b311c7132c835e8))
-- Fix(projects): keep env-scoped addons while a sibling env still uses them ([1f0be4c](https://github.com/sislelabs/kuso/commit/1f0be4c8d1546aedcdba839bccbf1157d380131f))
-- Fix(addons): keep a reattached instance database when re-add fails ([62ded38](https://github.com/sislelabs/kuso/commit/62ded38492c81645a7f492c9bbebaf60dbdb78b2))
-- Fix(addons): refuse instance databases owned by another project ([30eb2bc](https://github.com/sislelabs/kuso/commit/30eb2bc2a4e16822694692f13f008f35326742d3))
-- Fix(api): redact repo URL credentials for every caller ([85c7570](https://github.com/sislelabs/kuso/commit/85c75705df3c415199f09275921b13fa4dcbd26d))
-- Fix(builds): scrub clone credentials from the build workspace ([a6987e6](https://github.com/sislelabs/kuso/commit/a6987e6e6f4c7499a606bff57f374c61955abc88))
-- Fix(builds): mint GitHub clone tokens only for github.com repos ([0e4498a](https://github.com/sislelabs/kuso/commit/0e4498a97dc98b475e8f20ee6ac24c57418d27e7))
-- Fix(auth): stop user:write holders from granting beyond their own perms ([3026e37](https://github.com/sislelabs/kuso/commit/3026e3700ebb076c3b60f730d01219a9cb12ba37))
-- Fix(addons): verify ownership before listing addon pods ([bf2b311](https://github.com/sislelabs/kuso/commit/bf2b3114418d1463742c992a4720dc2eb9dc7ce0))
-- Fix(crons): refuse service crons on the project cron update route ([0a03f30](https://github.com/sislelabs/kuso/commit/0a03f30d98669cb4698ad5eb953e93959f9f4bd5))
-- Fix(builds): scope rollback and cancel to the caller's project ([b1a88f0](https://github.com/sislelabs/kuso/commit/b1a88f00aeef0de89f462713d70df397c093a817))
-- Fix(projects): refuse system and foreign namespaces on project create ([aa1faae](https://github.com/sislelabs/kuso/commit/aa1faaeb190b38a00d463dbfb574accffe237eb4))
-- Fix(api): strip release manifest and managedFields from CR responses ([93c2fea](https://github.com/sislelabs/kuso/commit/93c2fea77251c5a51b81a2a511f9e4e60fe244dc))
-- Fix(addons): only adopt external Secrets labelled for the addon ([8c0cac0](https://github.com/sislelabs/kuso/commit/8c0cac066035efc61478dfa9e1abee72f5020ce5))
-- Fix(backups): retry the control-plane backup too ([1b7492f](https://github.com/sislelabs/kuso/commit/1b7492f2775ac2afaad3c76048f2a746e1271ef8))
+- Fix(web): show an error state when a query fails ([c418a95](https://github.com/sislelabs/kuso/commit/c418a9584e22b4c5da49034de150a69be524c0c6))
+- Fix(cli): add get crons and show false for unsuspended crons ([81de0d7](https://github.com/sislelabs/kuso/commit/81de0d7d78e3db2964d09a302d47693e0b93f7c0))
+- Fix(cli): parse day and week units in logs search --since/--until ([cfeae97](https://github.com/sislelabs/kuso/commit/cfeae97e64095912f51848b5e2fda7712c3c2e3a))
+- Fix(cli): honour -o on notifications list and get ([3a56a54](https://github.com/sislelabs/kuso/commit/3a56a542040268ec9c32b216b9df6c732758f9d4))
+- Fix(cli): add run list so it no longer creates a run ([d81fb40](https://github.com/sislelabs/kuso/commit/d81fb406ea50e133d0523a1b0e8629d643a3bcde))
+- Fix(cli): reject unknown subcommands and stray positional args ([d365829](https://github.com/sislelabs/kuso/commit/d36582942ff2c60644ebc00ed868b439cd50b324))
+- Fix(api): honour repo.defaultBranch on service create ([9a395d6](https://github.com/sislelabs/kuso/commit/9a395d6c0c5a0ffb4a0256c7a7745b3098afdb97))
+- Fix(web): say the Variables tab edits service-wide values ([e086daa](https://github.com/sislelabs/kuso/commit/e086daa187fd2d0cba8fddd72554b96e4cf2febc))
+- Fix(api): keep unsent pooler fields on addon update ([bc93705](https://github.com/sislelabs/kuso/commit/bc937051af92ecd6621bf944501a1173058221d8))
+- Fix(web): wrap cluster config saves in the settings envelope ([965655c](https://github.com/sislelabs/kuso/commit/965655c7fa48222f82fd6c71dd4e01ffeeac851c))
+- Fix(web): send admin password reset to the password route ([84397c8](https://github.com/sislelabs/kuso/commit/84397c85fc42b975fca1d1edd50907190bef9c1f))
+- Fix(operator): normalise volume accessMode and reject unknown values ([d17bef8](https://github.com/sislelabs/kuso/commit/d17bef8f1db2ef5bc41ed1bbdd95434e77fca011))
+- Fix(operator): gate env PDB and topology spread on the replica floor ([790a0f4](https://github.com/sislelabs/kuso/commit/790a0f404a99f8740f5dca2aaa3cc145c3b03d3f))
+- Fix(operator): route custom-namespace sleep/stop ingress to a reachable activator ([d352a03](https://github.com/sislelabs/kuso/commit/d352a031d61ee5834a2674947d0993407372538b))
+- Fix(operator): declare the repo fields the server writes in the CRD schemas ([f1f0a43](https://github.com/sislelabs/kuso/commit/f1f0a43b1b15e667aecafd13e944f24f7fc482a9))
+- Fix(imagerelease): run release hooks off the heartbeat tick ([3942c0b](https://github.com/sislelabs/kuso/commit/3942c0bf026f7731d8dd0e7a86261fe4e9ee1b1f))
+- Fix(backups): alert when backup health can't read a check for 3 ticks ([e9ef9dc](https://github.com/sislelabs/kuso/commit/e9ef9dc71b0c188ce7e74c45c23249ee19dbf36c))
+- Fix(backups): sync custom-namespace S3 secret copies on settings save ([058523b](https://github.com/sislelabs/kuso/commit/058523b7607a4a85e650420be113f5d4c1d41fe3))
+- Fix(backups): keep backup health state when an apiserver read fails ([f73b0e7](https://github.com/sislelabs/kuso/commit/f73b0e7e90d09282781bc2dbb66a4e079cd22132))
+- Fix(backups): list the newest backups instead of the oldest 1000 keys ([a0f7132](https://github.com/sislelabs/kuso/commit/a0f7132409d4ffc5ae8c306451ec3a9fbd9a019d))
+- Fix(activator): stamp last-activity before scaling a woken service up ([cbe351e](https://github.com/sislelabs/kuso/commit/cbe351e8cb3026257af5bcd1c0b11e12715c3751))
+- Fix(runs): garbage-collect finished KusoRuns and skip them in the poller ([bc00071](https://github.com/sislelabs/kuso/commit/bc000716b6bbab13b0a2e61586c32ea844d85293))
+- Fix(builds): stop the orphan sweep reaping live helm releases ([96baaf0](https://github.com/sislelabs/kuso/commit/96baaf0385a0b94fa27d42377c08790a221b39b9))
+- Fix(errors): match error class names such as TypeError ([d239c8a](https://github.com/sislelabs/kuso/commit/d239c8a61f0c83395574f2bca3b6ee0cefafff18))
+- Fix(errors): let errorscan catch up instead of trailing the prune edge ([1ad4b0b](https://github.com/sislelabs/kuso/commit/1ad4b0bacadf70e11e9d1cf89af38e9b2e0b9a85))
+- Fix(errors): look up error groups by the FQ service name ([a0aa971](https://github.com/sislelabs/kuso/commit/a0aa9716ece5b563105f30aea884af4ef96e5ee0))
+- Fix(logship): ship each container's log once instead of re-tailing it ([39e1683](https://github.com/sislelabs/kuso/commit/39e1683f76ab178f5bf62b1aba84cc31d9ccd21f))
+- Fix(backups): make retention prune delete expired backups ([cd96d90](https://github.com/sislelabs/kuso/commit/cd96d9021adcff3f5dd73f99431c7cf9b24f03d0))
+- Fix(cli): show the addon source for addon-supplied env vars ([3d52fce](https://github.com/sislelabs/kuso/commit/3d52fce697dd1f3e41b986a7b81affa5b01c6fc3))
+- Fix(web): keep addon and managed vars out of bulk env edits ([ffdf5dd](https://github.com/sislelabs/kuso/commit/ffdf5ddf76e8133f407c443135637bb9d4df7a1f))
+- Fix(github): refuse a preview whose database clone fails ([fa9865a](https://github.com/sislelabs/kuso/commit/fa9865a5879c875e83408b81ca5eaeb7c9610e17))
+- Fix(addons): refuse isolated envs whose explicit refs would stay on production ([d04b660](https://github.com/sislelabs/kuso/commit/d04b6609074990e333107ea20d96560c48a8e64e))
+- Fix(addons): stop mounting sibling addons that share a subscribed prefix ([ce07b7a](https://github.com/sislelabs/kuso/commit/ce07b7a6b97cb8ebaeb1217b2ea7d9c67ad1d456))
+- Fix(spec): keep service crons out of apply prune and export ([7c307d8](https://github.com/sislelabs/kuso/commit/7c307d83f1baed42eeccd1cdb14a90b47555c385))
+- Fix(spec): keep env-scoped clones out of apply prune and export ([0e14a9a](https://github.com/sislelabs/kuso/commit/0e14a9ae1acb06b1e87ceea9fc3bf1eca333a946))
+- Fix(projects): keep env-scoped addons while a sibling env still uses them ([c33be96](https://github.com/sislelabs/kuso/commit/c33be96b35c17c8dcafab4a0b2df71f16fcad36a))
+- Fix(addons): keep a reattached instance database when re-add fails ([9f07db3](https://github.com/sislelabs/kuso/commit/9f07db323ed2e90013e23f07ba33c6406e7197c5))
+- Fix(addons): refuse instance databases owned by another project ([ba1adc4](https://github.com/sislelabs/kuso/commit/ba1adc42dd55881b0a1fdf77908413fdbb1d9ff5))
+- Fix(api): redact repo URL credentials for every caller ([6f3a0c3](https://github.com/sislelabs/kuso/commit/6f3a0c321e42976658ca37351b4f1ff107f123dc))
+- Fix(builds): scrub clone credentials from the build workspace ([0b667d2](https://github.com/sislelabs/kuso/commit/0b667d28785822c46fb09bb3ae194d7a122ca4df))
+- Fix(builds): mint GitHub clone tokens only for github.com repos ([7db4648](https://github.com/sislelabs/kuso/commit/7db4648d8f5552e92fca64d00cc601509abbe2ee))
+- Fix(auth): stop user:write holders from granting beyond their own perms ([49cb960](https://github.com/sislelabs/kuso/commit/49cb960f54d6c896f3c3b7c44ef875ea89ac7c84))
+- Fix(addons): verify ownership before listing addon pods ([8d8e2d1](https://github.com/sislelabs/kuso/commit/8d8e2d1a3787d2838b0d2241c7720dfc263064aa))
+- Fix(crons): refuse service crons on the project cron update route ([33934f2](https://github.com/sislelabs/kuso/commit/33934f2f78f63e2a642dda33ac63b1c06db8d03d))
+- Fix(builds): scope rollback and cancel to the caller's project ([cc2b00c](https://github.com/sislelabs/kuso/commit/cc2b00ca5f66d2ddec64e3c157ec8d0589d64f5d))
+- Fix(projects): refuse system and foreign namespaces on project create ([132c979](https://github.com/sislelabs/kuso/commit/132c9792b7c66acb05f2871de774edff19442b65))
+- Fix(api): strip release manifest and managedFields from CR responses ([72993ad](https://github.com/sislelabs/kuso/commit/72993ad502861186799a21fae5971059d6161e7b))
+- Fix(addons): only adopt external Secrets labelled for the addon ([3680fa9](https://github.com/sislelabs/kuso/commit/3680fa96718147c3b0cc34201c06044679e5166b))
+- Fix(backups): retry the control-plane backup too ([0d5719f](https://github.com/sislelabs/kuso/commit/0d5719f198f05086765f166a3b4091c50ab80dc2))
 
 ### 👷 CI
-- Ci: pin pnpm version for the web job ([0c17fc5](https://github.com/sislelabs/kuso/commit/0c17fc5b5faf44ac58959478d4b9575f825ac9ab))
+- Ci: pin pnpm version for the web job ([7009162](https://github.com/sislelabs/kuso/commit/70091627128b9eac51bebfc94e29ac539fdbb9e7))
 
 ### 🧪 Tests
-- Test(addons): check Delete drops an instance clone's database ([33ad085](https://github.com/sislelabs/kuso/commit/33ad08569e436b3a4762e724638ecad316d11b29))
-- Test(projects): seed a sibling env in the resumed env-delete test ([e3e4264](https://github.com/sislelabs/kuso/commit/e3e42641a594117037815899503305f4eb60af10))
-- Test(addons): fail when refresh leaves a project addon after the clone ([3e639d4](https://github.com/sislelabs/kuso/commit/3e639d46fbae6dd17bda5fd02e07b06de5a05259))
-- Test(previewdb): pin the source-to-clone conn pairing map ([861fee4](https://github.com/sislelabs/kuso/commit/861fee4dd9387b3bf68b69052be7d3696875df3f))
-- Test(db,metrics): make stateful tests re-runnable ([200dfe0](https://github.com/sislelabs/kuso/commit/200dfe0001d185043fe9450fc4662357b9826858))
-- Test(alerts): truncate backdated stamp to Postgres precision ([80a8883](https://github.com/sislelabs/kuso/commit/80a88834a70de597cdbd382da439771e93616a46))
+- Test(addons): check Delete drops an instance clone's database ([8577055](https://github.com/sislelabs/kuso/commit/85770552c328ad494e915d9096ef4002bf8013ae))
+- Test(projects): seed a sibling env in the resumed env-delete test ([316d0a6](https://github.com/sislelabs/kuso/commit/316d0a6fd4e245560b6c4c38b72a2f0d5ba8770d))
+- Test(addons): fail when refresh leaves a project addon after the clone ([b67ad5d](https://github.com/sislelabs/kuso/commit/b67ad5da27f5f6bbb2cf0fab9cfda9efb8c49f7a))
+- Test(previewdb): pin the source-to-clone conn pairing map ([9ffd72e](https://github.com/sislelabs/kuso/commit/9ffd72e871ee462462a6d81b214f8ec2073c6922))
+- Test(db,metrics): make stateful tests re-runnable ([e4473ae](https://github.com/sislelabs/kuso/commit/e4473ae04a693181f8b301839cfce8004785beca))
+- Test(alerts): truncate backdated stamp to Postgres precision ([a51bbbd](https://github.com/sislelabs/kuso/commit/a51bbbdfb07c3b9dd4c9539aa6c14c2b7a337f34))
 
 ## [0.26.6] — 2026-09-23
 
 ### 🐛 Bug Fixes
-- Fix(backups): stop re-alerting on every restart, retry failed runs ([fc2e095](https://github.com/sislelabs/kuso/commit/fc2e0952042da9380ddcabffae840ae3f5ccc141))
+- Fix(backups): stop re-alerting on every restart, retry failed runs ([d5c1a70](https://github.com/sislelabs/kuso/commit/d5c1a7054675a4b259070f634a02999aca48f562))
 
 ## [0.26.5] — 2026-09-23
 
 ### 🐛 Bug Fixes
-- Fix(backups): stream s3 addon backups with rclone instead of staging on disk ([3162640](https://github.com/sislelabs/kuso/commit/3162640d9fdf445ecdd7931c5de2fa62dcb3ef31))
+- Fix(backups): stream s3 addon backups with rclone instead of staging on disk ([dfd0bc7](https://github.com/sislelabs/kuso/commit/dfd0bc7c626bc31d173eeed4352c0930b440c65c))
 
 ## [0.26.4] — 2026-09-23
 
 ### 🐛 Bug Fixes
-- Fix(addons): label the s3 init hook pod so NetworkPolicy admits it ([66d0705](https://github.com/sislelabs/kuso/commit/66d070540152afec95f30d0b600e81c221b0b6b0))
+- Fix(addons): label the s3 init hook pod so NetworkPolicy admits it ([cd2921a](https://github.com/sislelabs/kuso/commit/cd2921ada41ee29f114e9c456c388bc6a441f906))
 
 ## [0.26.3] — 2026-09-23
 
 ### 🐛 Bug Fixes
-- Fix(health): never flag the control-plane DB credential as an orphan ([1e68000](https://github.com/sislelabs/kuso/commit/1e680004b59f331b7dbb08808b01a26134f105e2))
+- Fix(health): never flag the control-plane DB credential as an orphan ([7264b07](https://github.com/sislelabs/kuso/commit/7264b07239262ec71250e6af0ae40f5bf93e5cd1))
 
 ## [0.26.2] — 2026-09-23
 
 ### 🐛 Bug Fixes
-- Fix(addons): stop deletion leaking databases and conn secrets ([d86e609](https://github.com/sislelabs/kuso/commit/d86e60966c9edfa9b840ca7e28702c5d72c3934e))
+- Fix(addons): stop deletion leaking databases and conn secrets ([6f272b1](https://github.com/sislelabs/kuso/commit/6f272b1dcdf8a85653e7f1b247953f42d9ba10c9))
 
 ## [0.26.1] — 2026-09-22
 
 ### 🐛 Bug Fixes
-- Fix(netpol): target the project's workload namespace, not the release ns ([a81777b](https://github.com/sislelabs/kuso/commit/a81777bff555bf50e285d4aba57e8e0ca43c41ed))
+- Fix(netpol): target the project's workload namespace, not the release ns ([99b586d](https://github.com/sislelabs/kuso/commit/99b586d734f332807ce52057565c578e0021604f))
 
 ## [0.26.0] — 2026-09-22
 
 ### 🐛 Bug Fixes
-- Fix(ui): report real disk usage and real DB stats instead of constants ([0baf309](https://github.com/sislelabs/kuso/commit/0baf309f89d3353331f7031d6e816a4396e1fa45))
-- Fix(netpol): restore project reconcile broken by a chomped newline ([8220814](https://github.com/sislelabs/kuso/commit/82208140d672df5bbe68bfa4a9336bacdc60775a))
-- Fix(backups): match the pg client major to the server so dumps restore ([375efc6](https://github.com/sislelabs/kuso/commit/375efc686dd4f3f8aca42913e5811b0f15e1596a))
-- Fix(backups): back up every logical DB, propagate the S3 secret, stop false failures ([f9f5229](https://github.com/sislelabs/kuso/commit/f9f52297a859c3a2661de9fc301f7020030b52b0))
-- Fix(builds): stop builds starving the control plane ([fa79bf7](https://github.com/sislelabs/kuso/commit/fa79bf76d2b6283e006faa2b82d369f3a9026917))
+- Fix(ui): report real disk usage and real DB stats instead of constants ([fb02d71](https://github.com/sislelabs/kuso/commit/fb02d714e6217d1209a137ef0f76efc6e16c79d5))
+- Fix(netpol): restore project reconcile broken by a chomped newline ([60362c2](https://github.com/sislelabs/kuso/commit/60362c2c83f70017142369ceb4bfdf8a6557392f))
+- Fix(backups): match the pg client major to the server so dumps restore ([679e97b](https://github.com/sislelabs/kuso/commit/679e97b03591e6d18a1f68efad016db0af3fae7a))
+- Fix(backups): back up every logical DB, propagate the S3 secret, stop false failures ([d4e0750](https://github.com/sislelabs/kuso/commit/d4e0750dae3aa94376ef437491045c86566764cd))
+- Fix(builds): stop builds starving the control plane ([b69c64c](https://github.com/sislelabs/kuso/commit/b69c64c622594a0156c1b242a41f71050b8f3a4b))
 
 ## [0.25.30] — 2026-09-03
 
 ### 🐛 Bug Fixes
-- Fix(envs): refuse an env GROUP name in DeleteEnvironment instead of reporting success ([1bb70a6](https://github.com/sislelabs/kuso/commit/1bb70a6976a639bc4a71e62e890fb17edc76af49))
+- Fix(envs): refuse an env GROUP name in DeleteEnvironment instead of reporting success ([d816f5f](https://github.com/sislelabs/kuso/commit/d816f5fe2b418e192271b5c8ad3c9595ebf99326))
 
 ## [0.25.29] — 2026-09-03
 
 ### 🐛 Bug Fixes
-- Fix(previews): key the addon clone swap off the true source, not the clone name ([16bf9cc](https://github.com/sislelabs/kuso/commit/16bf9cc6eaa40ca72437a555dd969f27107fa0fc))
+- Fix(previews): key the addon clone swap off the true source, not the clone name ([42fa385](https://github.com/sislelabs/kuso/commit/42fa3852ea3112b0dfdeed2ca0e81d8020f85728))
 
 ## [0.25.28] — 2026-09-02
 
 ### ✨ Features
-- Feat(cli): kuso version also prints the server's version ([b5f98c6](https://github.com/sislelabs/kuso/commit/b5f98c63df39ab6cda001e30e04df4f921a7397c))
+- Feat(cli): kuso version also prints the server's version ([b42fe7d](https://github.com/sislelabs/kuso/commit/b42fe7d46bcf6efcca470e7eaab596a1c2dd00f5))
 
 ### 🐛 Bug Fixes
-- Fix(addon): pooler accepts 1000 client connections, not 200 ([f20ecac](https://github.com/sislelabs/kuso/commit/f20ecacc6ca0c6ce6f37083555a43606c4ca0ad7))
+- Fix(addon): pooler accepts 1000 client connections, not 200 ([caae9eb](https://github.com/sislelabs/kuso/commit/caae9eb59daae1d82c856d2ef302ed155b60e53a))
 
 ## [0.25.27] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addons): env refresh keeps the env's envFrom order ([5142e29](https://github.com/sislelabs/kuso/commit/5142e290ac5ef500649bf308b058e8720b78dd36))
+- Fix(addons): env refresh keeps the env's envFrom order ([ba0b314](https://github.com/sislelabs/kuso/commit/ba0b31470c63f5e948050854693a4585586ed7fb))
 
 ## [0.25.26] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): external-backend pooler pods get public egress ([57498fc](https://github.com/sislelabs/kuso/commit/57498fc10bb19d4719b8da9aa11cbf109ff36b7e))
+- Fix(addon): external-backend pooler pods get public egress ([e50bf82](https://github.com/sislelabs/kuso/commit/e50bf8232cfa12986d6fe07cf38a62f2a0c233cb))
 
 ## [0.25.25] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(backup): make postgres restore survive a newer pg_dump than the server ([312239c](https://github.com/sislelabs/kuso/commit/312239c8ce33812035414a4251ed4d653612cafe))
+- Fix(backup): make postgres restore survive a newer pg_dump than the server ([918de15](https://github.com/sislelabs/kuso/commit/918de1576bbc3339d168b4196038cbdf9064a7d3))
 
 ## [0.25.24] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(backuphealth): read control-plane success from the CronJob, not GC'd Jobs ([26b2256](https://github.com/sislelabs/kuso/commit/26b2256f68612e58bcfbfa050cfdd94720c752ab))
+- Fix(backuphealth): read control-plane success from the CronJob, not GC'd Jobs ([2e2ba71](https://github.com/sislelabs/kuso/commit/2e2ba7150cd7f94487ea515b1184c18978e3236b))
 
 ## [0.25.23] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(backup): move control-plane backup to 23:00 UTC ([082cea2](https://github.com/sislelabs/kuso/commit/082cea2ca300a49d7ec7d1c1c3f17d4c03c8c1b3))
-- Fix(backuphealth): size the control-plane stale window for a daily cadence ([9fbd79f](https://github.com/sislelabs/kuso/commit/9fbd79fa3b87272c4641306e4e5705b5e4bc66f9))
-- Fix(backup): control-plane backup daily, re-key retention slots ([8f10b6a](https://github.com/sislelabs/kuso/commit/8f10b6a5cb4713c7083b34b673f86c8d7a89403d))
+- Fix(backup): move control-plane backup to 23:00 UTC ([e2f1e51](https://github.com/sislelabs/kuso/commit/e2f1e511c406441fe19406a4e0faccf1954ed7f2))
+- Fix(backuphealth): size the control-plane stale window for a daily cadence ([a13054e](https://github.com/sislelabs/kuso/commit/a13054e336f0d88ee44a065148c282786d872e7f))
+- Fix(backup): control-plane backup daily, re-key retention slots ([b24bfa1](https://github.com/sislelabs/kuso/commit/b24bfa1d7c8203099cc362b2dfb348965c394483))
 
 ## [0.25.22] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): pooler config changes roll the PgBouncer pod ([2e057b8](https://github.com/sislelabs/kuso/commit/2e057b8d566f4ae34d47ecb984e544d4ddcc9696))
+- Fix(addon): pooler config changes roll the PgBouncer pod ([455cef9](https://github.com/sislelabs/kuso/commit/455cef96bf770941894c5c63a4974974c95233fa))
 
 ## [0.25.21] — 2026-09-02
 
 ### ✨ Features
-- Feat(addon): pooler.poolSize caps PgBouncer's backend pool ([5134a9a](https://github.com/sislelabs/kuso/commit/5134a9a944d9ba797be178c217ee266a81b89cd9))
+- Feat(addon): pooler.poolSize caps PgBouncer's backend pool ([6137990](https://github.com/sislelabs/kuso/commit/61379904be4842e329c089cf0c0276dbc17a7b77))
 
 ### 🐛 Bug Fixes
-- Fix(cli): shared-secret unset reports the services it unsubscribed ([accedc0](https://github.com/sislelabs/kuso/commit/accedc06791a5ccadaa5c15edf3fd63a291cee1f))
+- Fix(cli): shared-secret unset reports the services it unsubscribed ([e772000](https://github.com/sislelabs/kuso/commit/e77200018d856d973dbbd0f6a66e011aeb75a5b1))
 
 ## [0.25.20] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(env): propagation restores an environment's own addon clones ([355a439](https://github.com/sislelabs/kuso/commit/355a439bbcbf584de4c535aacb65ef71ec6ad555))
+- Fix(env): propagation restores an environment's own addon clones ([f99d723](https://github.com/sislelabs/kuso/commit/f99d723356353417be6d184dd6fef40adc8315a8))
 
 ## [0.25.19] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(backup): pull the :latest backup image on every run ([dc2d80b](https://github.com/sislelabs/kuso/commit/dc2d80b32c8ec20ae8c74653b76375a5aa7fa753))
+- Fix(backup): pull the :latest backup image on every run ([b085cea](https://github.com/sislelabs/kuso/commit/b085cea06a6913730eca5a6c3932d87a4be44688))
 
 ## [0.25.18] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(env): an environment's own addon clones always mount last ([28bd71c](https://github.com/sislelabs/kuso/commit/28bd71cb9fd0f9d564a381c8f8fd83e0cad91b2d))
+- Fix(env): an environment's own addon clones always mount last ([c2dbb1e](https://github.com/sislelabs/kuso/commit/c2dbb1ec874ed54b9f44a9bd41a13b6b05ec9bb1))
 
 ### 🧪 Tests
-- Test(env): pin clone-last ordering at the propagation layer ([401f0db](https://github.com/sislelabs/kuso/commit/401f0dbdd0c66a217fc057885d5eaca4bde11918))
+- Test(env): pin clone-last ordering at the propagation layer ([985d878](https://github.com/sislelabs/kuso/commit/985d8789cf2c6cf42ae0a7308fad8e8613958d5a))
 
 ## [0.25.17] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(health): wire the registry probe into the scanner that serves the report ([cf67012](https://github.com/sislelabs/kuso/commit/cf67012a85b0f80950083c1333d56f8d80a64cb3))
+- Fix(health): wire the registry probe into the scanner that serves the report ([593a2c4](https://github.com/sislelabs/kuso/commit/593a2c479784aadad268841a3889d69ffb33824a))
 
 ## [0.25.16] — 2026-09-02
 
 ### ✨ Features
-- Feat(health): flag environments whose image is gone from the registry ([4b3e7b7](https://github.com/sislelabs/kuso/commit/4b3e7b784507c5969410018178dfa110f79add0a))
+- Feat(health): flag environments whose image is gone from the registry ([3e01062](https://github.com/sislelabs/kuso/commit/3e01062c94aff7c347c75912de17e9411c736d6c))
 
 ### 🧪 Tests
-- Test(builds): pin that the image sweep protects staging env images ([89140d8](https://github.com/sislelabs/kuso/commit/89140d879c7ef052150e376065f70befc483b6fa))
+- Test(builds): pin that the image sweep protects staging env images ([3bc56d1](https://github.com/sislelabs/kuso/commit/3bc56d1bbbce1860777f3931c382acf093e2fd9f))
 
 ## [0.25.15] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(env): wait-for-addons is soft for app pods, strict for the release Job ([ff74149](https://github.com/sislelabs/kuso/commit/ff74149e1016b004f89614c942f67ead2ebc7efc))
+- Fix(env): wait-for-addons is soft for app pods, strict for the release Job ([9c5077b](https://github.com/sislelabs/kuso/commit/9c5077bbcf64864c5a034e739244d97560d6fc58))
 
 ## [0.25.14] — 2026-09-02
 
 ### ✨ Features
-- Feat(cli): addon pods, and --set on resync-external ([e464a60](https://github.com/sislelabs/kuso/commit/e464a6068d6412ba9b74182af20c75b11bb64431))
-- Feat(env): make per-environment overrides visible ([e71fb45](https://github.com/sislelabs/kuso/commit/e71fb450c3a5d97be4046f00e026ed8ac51da56e))
+- Feat(cli): addon pods, and --set on resync-external ([e6a7f9f](https://github.com/sislelabs/kuso/commit/e6a7f9f38c16e27e7e9728bf8d14d4d81dc3a858))
+- Feat(env): make per-environment overrides visible ([2e84ed4](https://github.com/sislelabs/kuso/commit/2e84ed4f46c6608a1206d8ad5b09328538a27f87))
 
 ### 🐛 Bug Fixes
-- Fix(env): wait for addons before starting the app container ([7f41fc9](https://github.com/sislelabs/kuso/commit/7f41fc91cd05bd8ff9c3617802b4e6bd88c7b960))
-- Fix(shared-secret): unset no longer crashes subscribed services ([afbf0a1](https://github.com/sislelabs/kuso/commit/afbf0a19c72cc124352dcc865843f3405ba48efd))
-- Fix(addon): clean up and rotate external credentials ([effc343](https://github.com/sislelabs/kuso/commit/effc343767ac3af7ce7a05b388d7b306a22f9a55))
-- Fix(backup): ship pg_dump 18 so external Postgres backups run ([d94368b](https://github.com/sislelabs/kuso/commit/d94368b88d0fd510a0c2d8deb7162bd4527b80db))
+- Fix(env): wait for addons before starting the app container ([22ddade](https://github.com/sislelabs/kuso/commit/22ddade22f25a278e9fba62e0b504b6bcc555e92))
+- Fix(shared-secret): unset no longer crashes subscribed services ([817bc82](https://github.com/sislelabs/kuso/commit/817bc8281cdb363dc43c4ffa6801072abeb7cf53))
+- Fix(addon): clean up and rotate external credentials ([b0a6879](https://github.com/sislelabs/kuso/commit/b0a687913d6ec2c5de17cc41a92d0b200e019665))
+- Fix(backup): ship pg_dump 18 so external Postgres backups run ([2f42b22](https://github.com/sislelabs/kuso/commit/2f42b227d03b2705bc445052cf2d975a23651878))
 
 ## [0.25.13] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): subscribing an addon now mounts its conn secret ([44a0bf6](https://github.com/sislelabs/kuso/commit/44a0bf6ecd513e4eff2b3adc2f0c1a1fa9931d55))
+- Fix(addon): subscribing an addon now mounts its conn secret ([0f701cd](https://github.com/sislelabs/kuso/commit/0f701cd55aaeed480e00f30b510b88ab864d30f3))
 
 ## [0.25.12] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): publish DIRECT_URL for external addons ([f8664bb](https://github.com/sislelabs/kuso/commit/f8664bbde07edf23e0e7c54a73c5475284bdd3a6))
+- Fix(addon): publish DIRECT_URL for external addons ([720b861](https://github.com/sislelabs/kuso/commit/720b86161013dba1143dff8613c8ad6143ac3907))
 
 ## [0.25.11] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): publish POOLER_* keys for external addons ([c0429ee](https://github.com/sislelabs/kuso/commit/c0429ee894721b6104d6f9ad3921d1b39f298c86))
+- Fix(addon): publish POOLER_* keys for external addons ([72eb41e](https://github.com/sislelabs/kuso/commit/72eb41e5708a296a59b11172e13659441dc09b72))
 
 ## [0.25.10] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(env): resolve refs to env-scoped clones, and 400 unknown refs ([d138325](https://github.com/sislelabs/kuso/commit/d138325cd3e728ee16e9ee55b93dc2385cc24947))
+- Fix(env): resolve refs to env-scoped clones, and 400 unknown refs ([a56bec5](https://github.com/sislelabs/kuso/commit/a56bec5adad6313d69e4a763b0e466da4748f209))
 
 ## [0.25.9] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): re-assert a preview env's own clone conn ([2f0f4f9](https://github.com/sislelabs/kuso/commit/2f0f4f90a02a32717eb242465353f266aa75346d))
+- Fix(addon): re-assert a preview env's own clone conn ([4189e7f](https://github.com/sislelabs/kuso/commit/4189e7f3341eed4824d91b6c2ea40f7e2bf33d26))
 
 ## [0.25.8] — 2026-09-02
 
 ### ✨ Features
-- Feat(addon): expose the pods backing an addon ([3a02231](https://github.com/sislelabs/kuso/commit/3a02231120999fe7b0a1736aaad8485b9398ab41))
+- Feat(addon): expose the pods backing an addon ([e73f347](https://github.com/sislelabs/kuso/commit/e73f347d556fcf460ce621a9b11f3365930c1f1b))
 
 ## [0.25.7] — 2026-09-02
 
 ### ✨ Features
-- Feat(addon): make external addons behave like external addons ([680cf1a](https://github.com/sislelabs/kuso/commit/680cf1af332272ada59cd158dddaa2dfefbe336b))
+- Feat(addon): make external addons behave like external addons ([2d3df3c](https://github.com/sislelabs/kuso/commit/2d3df3cda800b01c2661312b3dfb352dcc359a8d))
 
 ## [0.25.6] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): plumb pooler externalBackend/host/port end to end ([4177a3c](https://github.com/sislelabs/kuso/commit/4177a3c73bd0902180987889c55735ae6362fc60))
+- Fix(addon): plumb pooler externalBackend/host/port end to end ([ccc0aa7](https://github.com/sislelabs/kuso/commit/ccc0aa7f80656b456e5476794eac695bbaf0cd0e))
 
 ## [0.25.5] — 2026-09-02
 
 ### 🐛 Bug Fixes
-- Fix(addon): carry externalCredentials through the wire mapping ([8630720](https://github.com/sislelabs/kuso/commit/863072078a9e1f9bec01daaa1543583ce5f79883))
+- Fix(addon): carry externalCredentials through the wire mapping ([d541a02](https://github.com/sislelabs/kuso/commit/d541a0213ad1a3d84f3025f6aa85bda8719f7d6b))
 
 ## [0.25.4] — 2026-09-02
 
 ### ✨ Features
-- Feat(addon): create the external Secret instead of requiring one ([9fc95e3](https://github.com/sislelabs/kuso/commit/9fc95e33781eec08c711a0eda1b01c6bc125c216))
+- Feat(addon): create the external Secret instead of requiring one ([0d1802b](https://github.com/sislelabs/kuso/commit/0d1802bf86f0f8df9827e5b94ef0f8ade83c6a24))
 
 ## [0.25.3] — 2026-09-02
 
 ### ✨ Features
-- Feat(addon): let the postgres pooler front an external database ([245a0ac](https://github.com/sislelabs/kuso/commit/245a0ac803a8aeeccc29b746ab4d9f182a8f788a))
+- Feat(addon): let the postgres pooler front an external database ([612b533](https://github.com/sislelabs/kuso/commit/612b5331de2b1d999787d1c43ae68da9c911288c))
 
 ## [0.25.2] — 2026-09-01
 
 ### 🐛 Bug Fixes
-- Fix(backup): stop the API dropping spec.backup.bucket ([1306118](https://github.com/sislelabs/kuso/commit/1306118c3ca8ecd1f873df091f33e15707cbbbd2))
+- Fix(backup): stop the API dropping spec.backup.bucket ([331355a](https://github.com/sislelabs/kuso/commit/331355aa5e9343da6ab42e79a90e26167d1da7e7))
 
 ## [0.25.1] — 2026-09-01
 
 ### 🐛 Bug Fixes
-- Fix(backup): make addon backups actually reach the DB and S3, add per-addon bucket ([c755f71](https://github.com/sislelabs/kuso/commit/c755f710fae27852e0a4509c94a92700acab25a4))
+- Fix(backup): make addon backups actually reach the DB and S3, add per-addon bucket ([92ebe66](https://github.com/sislelabs/kuso/commit/92ebe664594f03c2ca6eeba065028cb0868b277f))
 
 ## [0.25.0] — 2026-08-27
 
 ### Other
-- Merge: platform review fixes (3 criticals + 6 highs) ([c8b4192](https://github.com/sislelabs/kuso/commit/c8b4192a905629348810ea45cdfefc85baa3a320))
+- Merge: platform review fixes (3 criticals + 6 highs) ([b81813b](https://github.com/sislelabs/kuso/commit/b81813b40362367b745360d2fc44adf12b1aa9f8))
 
 ### ✨ Features
-- Feat: prune archived build records in the daily janitor ([633f54c](https://github.com/sislelabs/kuso/commit/633f54c5c9e694356986e7f68205be8dffaec9ba))
+- Feat: prune archived build records in the daily janitor ([fb8962f](https://github.com/sislelabs/kuso/commit/fb8962f95eeaae3a9d5a1884875ef7f278eb825f))
 
 ### 🐛 Bug Fixes
-- Fix: propagate image on redeploy, clamp label values, gate cron promotion ([d342150](https://github.com/sislelabs/kuso/commit/d342150c9bec2c2f30a931bee7ff908bb3364d56))
-- Fix: stop KusoRun leaking production env values and credentials to viewers ([53274fe](https://github.com/sislelabs/kuso/commit/53274fed1bd90786fe3d77c8e53988fa8102e14c))
-- Fix: stop the preview env literal dropping ten service-derived fields ([73b8d14](https://github.com/sislelabs/kuso/commit/73b8d148382b5233811d1c5df0173d050eef32ec))
-- Fix: contain panics in the remaining background loops ([f772682](https://github.com/sislelabs/kuso/commit/f772682a02311407db8d704f9c8543a6ace109e3))
-- Fix: count direct instance admins in the bootstrap promotion gate ([bf4ab43](https://github.com/sislelabs/kuso/commit/bf4ab4384f1784d6aa97f2f756a985b353b83e55))
-- Fix: stop the image sweep untagging live images in other namespaces ([421062f](https://github.com/sislelabs/kuso/commit/421062fc8f3eb82691643aa76a7a2543927278fd))
-- Fix: never mark a build succeeded when the release gate did not run ([c0070ab](https://github.com/sislelabs/kuso/commit/c0070ab038dc6ea41a4d6622c059851b80d66c38))
-- Fix: stop addon refresh repointing scoped envs at the production database ([97c9b74](https://github.com/sislelabs/kuso/commit/97c9b744ba1c57af152eccac739ef1ea42c31f2d))
+- Fix: propagate image on redeploy, clamp label values, gate cron promotion ([3f1b576](https://github.com/sislelabs/kuso/commit/3f1b576c1555b5b53ca9d7ecc274211fac89fea0))
+- Fix: stop KusoRun leaking production env values and credentials to viewers ([36f8456](https://github.com/sislelabs/kuso/commit/36f8456fd95776fef53000c8bde347a898f315f5))
+- Fix: stop the preview env literal dropping ten service-derived fields ([1976e54](https://github.com/sislelabs/kuso/commit/1976e543f7f87cfa8b90a7099fb1558bdb3c2115))
+- Fix: contain panics in the remaining background loops ([e7096ce](https://github.com/sislelabs/kuso/commit/e7096ceb37b8c6f125a1da4f324f233e34232dcc))
+- Fix: count direct instance admins in the bootstrap promotion gate ([42bf6b3](https://github.com/sislelabs/kuso/commit/42bf6b39d25eabc1530f848d810171d140113224))
+- Fix: stop the image sweep untagging live images in other namespaces ([8ffc1ae](https://github.com/sislelabs/kuso/commit/8ffc1ae8ffd3f3de078af26bed36536d16ed6c8c))
+- Fix: never mark a build succeeded when the release gate did not run ([2968213](https://github.com/sislelabs/kuso/commit/2968213cf4797909b38f05bd53ae5c07c0338045))
+- Fix: stop addon refresh repointing scoped envs at the production database ([cc43e48](https://github.com/sislelabs/kuso/commit/cc43e484f6d4232f84db1311a9c4fb3b19afdec6))
 
 ## [0.24.1] — 2026-08-24
 
 ### 🐛 Bug Fixes
-- Fix: clear env-CR literals that shadow a managed secret value ([4b99242](https://github.com/sislelabs/kuso/commit/4b992421ba5c1a1d27da93880ad63241e0fa060d))
+- Fix: clear env-CR literals that shadow a managed secret value ([6c0da15](https://github.com/sislelabs/kuso/commit/6c0da156e106e4ad5886575a1decf217fc4d3652))
 
 ## [0.24.0] — 2026-08-24
 
 ### ✨ Features
-- Feat: show addon-supplied env vars in the Variables tab ([e00b38a](https://github.com/sislelabs/kuso/commit/e00b38a13572ad4cc1411c0727f34b24d43b53d3))
+- Feat: show addon-supplied env vars in the Variables tab ([b5c9e2f](https://github.com/sislelabs/kuso/commit/b5c9e2f8737dab5eed4ac92d5c79ad299063483f))
 
 ## [0.23.5] — 2026-08-24
 
 ### 🐛 Bug Fixes
-- Fix: load env values up front so every var row is editable ([1ce8e75](https://github.com/sislelabs/kuso/commit/1ce8e75bae4704f7759496ff95dac0e53742e40e))
+- Fix: load env values up front so every var row is editable ([1feb40d](https://github.com/sislelabs/kuso/commit/1feb40db1eb540ba1fdd7b83ecc365531a9c1848))
 
 ## [0.23.4] — 2026-08-24
 
 ### 🐛 Bug Fixes
-- Fix: let secret-backed env vars be rotated and renamed ([1f14db8](https://github.com/sislelabs/kuso/commit/1f14db8a462880f0259a0f6a8f67f26f8f2b99ba))
+- Fix: let secret-backed env vars be rotated and renamed ([7df8a14](https://github.com/sislelabs/kuso/commit/7df8a14782ddefe4191afacb64e649832ab95d39))
 
 ## [0.23.3] — 2026-08-24
 
 ### 🐛 Bug Fixes
-- Fix: stop baking credential-looking literals into published images ([e7618d4](https://github.com/sislelabs/kuso/commit/e7618d4f5a532886232425b230b450d0ceece1bc))
+- Fix: stop baking credential-looking literals into published images ([9e407cd](https://github.com/sislelabs/kuso/commit/9e407cdf956c4ffae0104c80bb8d06cc717283dd))
 
 ## [0.23.2] — 2026-08-22
 
 ### 🐛 Bug Fixes
-- Fix: add a root .dockerignore so make ship stops failing on node_modules ([a207b48](https://github.com/sislelabs/kuso/commit/a207b48995f2a2291942979c151ba572eecf884c))
-- Fix: let the logs panel scroll back to the start of the archive ([0e13968](https://github.com/sislelabs/kuso/commit/0e1396895ff86e591d52265a93efc8271f31cf39))
-- Fix: make the 7d/30d range pickers actually query 7d/30d ([781740d](https://github.com/sislelabs/kuso/commit/781740d01df011a1dc9c7934a1289c45be9d8bca))
-- Fix: close cross-project log reads, CSRF bypass, and add a CI test gate ([28af5f1](https://github.com/sislelabs/kuso/commit/28af5f14e9d5518be122086145a60acb69913acf))
+- Fix: add a root .dockerignore so make ship stops failing on node_modules ([3ac1f58](https://github.com/sislelabs/kuso/commit/3ac1f5836a9e1cb9041b7aa535b93a39ed82a320))
+- Fix: let the logs panel scroll back to the start of the archive ([da22d86](https://github.com/sislelabs/kuso/commit/da22d866cc3f5237d2b89119b9d520b2a2af97ff))
+- Fix: make the 7d/30d range pickers actually query 7d/30d ([bc19dd7](https://github.com/sislelabs/kuso/commit/bc19dd7d172f45f5954c0977f4766ed6af7342a9))
+- Fix: close cross-project log reads, CSRF bypass, and add a CI test gate ([ab04d20](https://github.com/sislelabs/kuso/commit/ab04d2069c17f8a5a40007fe2317ac8aaa98b581))
 
 ## [0.23.1] — 2026-08-19
 
 ### ✨ Features
-- Feat(builds): wire Spec.BuildArgs into dockerfile + nixpacks as the non-secret build-time channel ([ccf73dd](https://github.com/sislelabs/kuso/commit/ccf73dd979284cfb8f768ee3ccec88cbcacd305a))
+- Feat(builds): wire Spec.BuildArgs into dockerfile + nixpacks as the non-secret build-time channel ([08b6ceb](https://github.com/sislelabs/kuso/commit/08b6ceb28636d5901482732ee90e6631f15f2a3d))
 
 ### 📝 Docs
-- Docs(skill): teach the build-time secret model, buildArgs, service state, and the JSON error envelope ([6c0f67c](https://github.com/sislelabs/kuso/commit/6c0f67c331a0a136c62ca0e20517b781abaa705b))
+- Docs(skill): teach the build-time secret model, buildArgs, service state, and the JSON error envelope ([1b823f6](https://github.com/sislelabs/kuso/commit/1b823f6c1936f9f0a49e677aa821429795130007))
 
 ## [0.23.0] — 2026-08-19
 
 ### Other
-- Ops(deploy): scope server RBAC to managed namespaces, harden control-plane backup ([6a55095](https://github.com/sislelabs/kuso/commit/6a5509560aa3ef486dbe009273210a57681e6dd6))
+- Ops(deploy): scope server RBAC to managed namespaces, harden control-plane backup ([4549e2d](https://github.com/sislelabs/kuso/commit/4549e2da5d2f1037f5d2422a5bdacc94792f0541))
 
 ### ✨ Features
-- Feat(mcp): credentials-file fallback, larger error bodies, envelope-aware errors; docs: skill accuracy ([f8614d2](https://github.com/sislelabs/kuso/commit/f8614d25f670e080ccb4f4b8c1c4f50cc114bc67))
-- Feat(cli): friendly unconfigured-state error, uniform error handling, full service alias, discovery-based destructive guards ([7f270c3](https://github.com/sislelabs/kuso/commit/7f270c3c387c1281951659ba482035bad63aa713))
-- Feat(web): inline form validation, shared loading/empty states, light-mode palette, service-state badges ([ffee49f](https://github.com/sislelabs/kuso/commit/ffee49fc618d2fe0a9071cc2fcd1603b00e1bb6f))
-- Feat(perf,ux): batched dashboard endpoint, informer-cached reads, JSON error envelope, service-state rollup ([abcfe6d](https://github.com/sislelabs/kuso/commit/abcfe6df61d037c6e53d11d87bb0eb83f2335f2c))
+- Feat(mcp): credentials-file fallback, larger error bodies, envelope-aware errors; docs: skill accuracy ([7f6c141](https://github.com/sislelabs/kuso/commit/7f6c141ee833eb283c9f83bdbfc2425bf4710218))
+- Feat(cli): friendly unconfigured-state error, uniform error handling, full service alias, discovery-based destructive guards ([8844540](https://github.com/sislelabs/kuso/commit/884454055ce6af89ce2e203afded1f4c76e912f8))
+- Feat(web): inline form validation, shared loading/empty states, light-mode palette, service-state badges ([d456f2f](https://github.com/sislelabs/kuso/commit/d456f2ffb28b004258ca11aca9e18ba20a011676))
+- Feat(perf,ux): batched dashboard endpoint, informer-cached reads, JSON error envelope, service-state rollup ([2606757](https://github.com/sislelabs/kuso/commit/26067570bbe6b05a4f807631c78fd5daf70628fe))
 
 ### 🐛 Bug Fixes
-- Fix(resilience): per-loop liveness heartbeat, backup integrity, safe terminal states ([60e4318](https://github.com/sislelabs/kuso/commit/60e431807e1eacbf500c522c01c90d965b2a2bc7))
-- Fix(security): close cross-tenant IDOR, secret leaks, SSRF, and auth gaps ([97baff5](https://github.com/sislelabs/kuso/commit/97baff562d0b4b8cfccdfbbfb626d36ff114681a))
+- Fix(resilience): per-loop liveness heartbeat, backup integrity, safe terminal states ([b952661](https://github.com/sislelabs/kuso/commit/b952661605e118ac27024784272da52f8fb946b4))
+- Fix(security): close cross-tenant IDOR, secret leaks, SSRF, and auth gaps ([60878a1](https://github.com/sislelabs/kuso/commit/60878a15278e16a44365f9873d9b5accf4f10b07))
 
 ### 🧪 Tests
-- Test(server): cover KUSO_LOG_LEVEL parsing ([6eba999](https://github.com/sislelabs/kuso/commit/6eba999ba20a14366b0695652bfd2354fd9dc138))
+- Test(server): cover KUSO_LOG_LEVEL parsing ([b211d0e](https://github.com/sislelabs/kuso/commit/b211d0e8e050f3d6eca57e7983ddd3e4e4c04c09))
 
 ## [0.22.21] — 2026-08-17
 
 ### 🐛 Bug Fixes
-- Fix(security)/fix(cli)/fix(mcp)/fix(web)/feat(resilience): platform-review remediation batch ([8291111](https://github.com/sislelabs/kuso/commit/829111156375eceb055211168fda53fe314cd50e))
+- Fix(security)/fix(cli)/fix(mcp)/fix(web)/feat(resilience): platform-review remediation batch ([8b22923](https://github.com/sislelabs/kuso/commit/8b22923c3611a29ac0592cc9f0dea703d8358c55))
 
 ## [0.22.20] — 2026-08-17
 
 ### 🐛 Bug Fixes
-- Fix(security)/feat(ops): editor secret-leak fixes + audit trails + ops hardening ([5941e2e](https://github.com/sislelabs/kuso/commit/5941e2e6d6d7b09cf3ca0e526716611a6c3087e5))
+- Fix(security)/feat(ops): editor secret-leak fixes + audit trails + ops hardening ([622a591](https://github.com/sislelabs/kuso/commit/622a591359ac99659e2ceb5c2203e63900b213d6))
 
 ## [0.22.19] — 2026-08-17
 
 ### ✨ Features
-- Feat(builds): atomic same-repo promotion + security hardening batch ([15ec203](https://github.com/sislelabs/kuso/commit/15ec203b1401b1d170c4170b57068905c3257976))
+- Feat(builds): atomic same-repo promotion + security hardening batch ([b215fc9](https://github.com/sislelabs/kuso/commit/b215fc9ade6646d60d7e48471324ea2a8fbb0b24))
 
 ## [0.22.18] — 2026-08-12
 
 ### 🐛 Bug Fixes
-- Fix(env-groups): clones no longer inherit custom domains or an ambiguous displayName ([8ad1645](https://github.com/sislelabs/kuso/commit/8ad164519927f6317dc59914f3fb2ea6744dde9c))
+- Fix(env-groups): clones no longer inherit custom domains or an ambiguous displayName ([afb95a1](https://github.com/sislelabs/kuso/commit/afb95a1d60568b5b593f878dfb10a60c0753fc34))
 
 ## [0.22.17] — 2026-08-12
 
 ### 🐛 Bug Fixes
-- Fix: platform-wide security + data-safety fixes from full adversarial review ([06972e2](https://github.com/sislelabs/kuso/commit/06972e2d1bd980fe2d1e12a48e1d601b8b770cf0))
+- Fix: platform-wide security + data-safety fixes from full adversarial review ([9321ca0](https://github.com/sislelabs/kuso/commit/9321ca02eccf99a92299c8165dc2facef4c89481))
 
 ## [0.22.16] — 2026-08-11
 
 ### 🐛 Bug Fixes
-- Fix(security): repo-URL deploy-token credentials no longer leak to non-admins ([9cc53ad](https://github.com/sislelabs/kuso/commit/9cc53ad18a66d9627d1acb385e39bbb41f31459d))
+- Fix(security): repo-URL deploy-token credentials no longer leak to non-admins ([322df02](https://github.com/sislelabs/kuso/commit/322df02f0b6365ea4c06600bdaccb0d445e74521))
 
 ## [0.22.15] — 2026-08-09
 
 ### ✨ Features
-- Feat(auth): per-request permission resolution + instance editors can create projects ([b76f5c8](https://github.com/sislelabs/kuso/commit/b76f5c8902e3b0dadaaf83b8ed529212b5dbe16f))
+- Feat(auth): per-request permission resolution + instance editors can create projects ([1ac570c](https://github.com/sislelabs/kuso/commit/1ac570cb89e5957b7f4a7e42069bbdb40d304333))
 
 ### 🐛 Bug Fixes
-- Fix(auth): tenancy edits no longer kill member sessions ([6c96a3a](https://github.com/sislelabs/kuso/commit/6c96a3a102965dc5c9b29a28dbaf8992f05cc9b8))
+- Fix(auth): tenancy edits no longer kill member sessions ([5af3a9e](https://github.com/sislelabs/kuso/commit/5af3a9e9bbb3720cd2175d3b6bff35f97f1e5c7b))
 
 ## [0.22.14] — 2026-08-04
 
 ### 🐛 Bug Fixes
-- Fix(canvas): non-prod tabs lost all service nodes + preview clones didn't replace bases ([1ce65a8](https://github.com/sislelabs/kuso/commit/1ce65a8dccc2fa2a7bef857e74fc8050366bf11b))
+- Fix(canvas): non-prod tabs lost all service nodes + preview clones didn't replace bases ([370f434](https://github.com/sislelabs/kuso/commit/370f4343eb7b17349ab37cfd3417d59667ff9b81))
 
 ## [0.22.13] — 2026-08-02
 
 ### ✨ Features
-- Feat(builds): show queue position on queued builds ([f06204a](https://github.com/sislelabs/kuso/commit/f06204aa8ac3599439e5b40e64e0cf70cbf97911))
+- Feat(builds): show queue position on queued builds ([aaa631f](https://github.com/sislelabs/kuso/commit/aaa631fd6cc2c52e821dc2065909eb3acf53e199))
 
 ## [0.22.12] — 2026-08-01
 
 ### ✨ Features
-- Feat(notify): per-project notification mute ([ca0044d](https://github.com/sislelabs/kuso/commit/ca0044dba5915dfd23511549f8b4a77e6b322723))
+- Feat(notify): per-project notification mute ([e2d13b8](https://github.com/sislelabs/kuso/commit/e2d13b86872c150f2b0b68e2438c7eaca6987b11))
 
 ### 🐛 Bug Fixes
-- Fix(env): mount <svc>-secrets on env CRs so unified env writes reach pods ([b96ab83](https://github.com/sislelabs/kuso/commit/b96ab83460aafb63a8ba4d13ad3a12951399f2e8))
+- Fix(env): mount <svc>-secrets on env CRs so unified env writes reach pods ([8155745](https://github.com/sislelabs/kuso/commit/815574540a54c0dd2f2b1bddd3ba59ff0fc10ace))
 
 ## [0.22.11] — 2026-08-01
 
 ### 🐛 Bug Fixes
-- Fix(namespaces): stamp project namespaces PSA baseline, not restricted ([30731a7](https://github.com/sislelabs/kuso/commit/30731a7c8710dfe8d5b7620e6fb17e990612e374))
+- Fix(namespaces): stamp project namespaces PSA baseline, not restricted ([949d646](https://github.com/sislelabs/kuso/commit/949d64617cf4498d27c9aa1b2191589ba7641cd6))
 
 ## [0.22.10] — 2026-08-01
 
 ### 🐛 Bug Fixes
-- Fix(rbac): let kuso-server bind the managed-ns ClusterRole in new namespaces ([ab86cac](https://github.com/sislelabs/kuso/commit/ab86cacbc7bb5620aaf934e43020550b345cefd1))
+- Fix(rbac): let kuso-server bind the managed-ns ClusterRole in new namespaces ([fcd82f5](https://github.com/sislelabs/kuso/commit/fcd82f5a690365b3c152b0bcd76e50704245f2c7))
 
 ## [0.22.9] — 2026-08-01
 
 ### 🐛 Bug Fixes
-- Fix(projects): stop custom-namespace projects churning + un-deletable ([48a04e9](https://github.com/sislelabs/kuso/commit/48a04e9484f5ce9047d570c40be6e2fc0fa3302c))
+- Fix(projects): stop custom-namespace projects churning + un-deletable ([0968328](https://github.com/sislelabs/kuso/commit/09683280c355f44fa96bed0efc525640e9e1147c))
 
 ## [0.22.8] — 2026-08-01
 
 ### 🐛 Bug Fixes
-- Fix(nav): hide the Cluster nodes pill from non-admins ([e793407](https://github.com/sislelabs/kuso/commit/e79340733f0618733d43d886a178b2c4e2f67e56))
+- Fix(nav): hide the Cluster nodes pill from non-admins ([ab6c0d5](https://github.com/sislelabs/kuso/commit/ab6c0d58f11600437f57fe203baca70345d885ad))
 
 ## [0.22.7] — 2026-08-01
 
 ### 🐛 Bug Fixes
-- Fix(settings): gate Cluster nodes behind admin like the server does ([a8b90de](https://github.com/sislelabs/kuso/commit/a8b90de1b155f8241df7569aa38bff165f43d7c6))
-- Fix(auth): log in by email, and actually auto-login after invite redeem ([5fb7194](https://github.com/sislelabs/kuso/commit/5fb719421c1aea1bdf0bbef505571cafc12e6ed3))
+- Fix(settings): gate Cluster nodes behind admin like the server does ([325b3c4](https://github.com/sislelabs/kuso/commit/325b3c4fe3a563661396f41f367e2c2e62ac9b94))
+- Fix(auth): log in by email, and actually auto-login after invite redeem ([cc39e67](https://github.com/sislelabs/kuso/commit/cc39e674aebd5fb07d80a7a836bf4d1b4fef73ec))
 
 ## [0.22.6] — 2026-08-01
 
 ### ✨ Features
-- Feat(web): GitLab repo support in the service Source settings ([5a22cd4](https://github.com/sislelabs/kuso/commit/5a22cd49e067253cf177ee96bba240865bd6c90e))
-- Feat(cli): connect a service to a GitLab repo + token ([cb6837c](https://github.com/sislelabs/kuso/commit/cb6837c56eb2763d745e8688b044e4ebb23ba51f))
-- Feat(gitlab): build services from private GitLab repos (server) ([cf8d2db](https://github.com/sislelabs/kuso/commit/cf8d2db84fae52c9ef49cc0938bd6f3c6e37ef93))
+- Feat(web): GitLab repo support in the service Source settings ([10577e4](https://github.com/sislelabs/kuso/commit/10577e46ecbd72d73c8f50e6fead8819a9c22720))
+- Feat(cli): connect a service to a GitLab repo + token ([5826d07](https://github.com/sislelabs/kuso/commit/5826d07141d6eda23c720265717a5750487155bd))
+- Feat(gitlab): build services from private GitLab repos (server) ([a9e1bbc](https://github.com/sislelabs/kuso/commit/a9e1bbc7d760bb9d5ac74f007e02608d6a21a0fe))
 
 ## [0.22.5] — 2026-07-31
 
 ### 🐛 Bug Fixes
-- Fix(env): keep env-scoped addon clone conns on subscription filter; CLI unset via DELETE ([6239dd2](https://github.com/sislelabs/kuso/commit/6239dd2662d88b192fc67e27c246169841add07f))
+- Fix(env): keep env-scoped addon clone conns on subscription filter; CLI unset via DELETE ([2a5ec76](https://github.com/sislelabs/kuso/commit/2a5ec76fa610de783fef2dceb8ec0c358cc20043))
 
 ## [0.22.4] — 2026-07-31
 
 ### Other
-- Merge: one secret primitive — unified env value model + reveal ([48574ca](https://github.com/sislelabs/kuso/commit/48574ca146dfde6a0e6490a7864c16349ef3342f))
+- Merge: one secret primitive — unified env value model + reveal ([27857ae](https://github.com/sislelabs/kuso/commit/27857ae5704edfaff45a4878aff91d01141dc4af))
 
 ### ✨ Features
-- Feat(web): one secret primitive — remove secret toggle, unify save, reveal ([fc095e6](https://github.com/sislelabs/kuso/commit/fc095e684e221d74543d984f8f39d036899fae75))
-- Feat(cli): one secret primitive — env list --reveal + unified auto write ([750e65b](https://github.com/sislelabs/kuso/commit/750e65b271583cde74ee0e35317cd59bd7d10e0c))
-- Feat(env): one secret primitive — unified write (auto storage) + reveal ([5dfd5af](https://github.com/sislelabs/kuso/commit/5dfd5affb30d2eef7ae219aeeccbfce9993a9bf0))
+- Feat(web): one secret primitive — remove secret toggle, unify save, reveal ([610a5b5](https://github.com/sislelabs/kuso/commit/610a5b58bb4675a28e8f3d012ac6f9c6177cbea4))
+- Feat(cli): one secret primitive — env list --reveal + unified auto write ([7cf1d8d](https://github.com/sislelabs/kuso/commit/7cf1d8db92c3302dc30cf4f7b39104a95b5ef5c7))
+- Feat(env): one secret primitive — unified write (auto storage) + reveal ([e8ef97f](https://github.com/sislelabs/kuso/commit/e8ef97fc6fb98d030b50539b1479c6a440d0c5dc))
 
 ## [0.22.3] — 2026-07-30
 
 ### Other
 
 ### 🐛 Bug Fixes
-- Fix(previews): correct the reviewer PR comment — real version, no fake preview, no ops-domain leak ([b0e35e6](https://github.com/sislelabs/kuso/commit/b0e35e681efa3a8b5cc0e7f10a19ba4036a46e99))
+- Fix(previews): correct the reviewer PR comment — real version, no fake preview, no ops-domain leak ([66f3f15](https://github.com/sislelabs/kuso/commit/66f3f153023daaedac160a0cb8523054fb08af74))
 
 ## [0.22.2] — 2026-07-29
 
 ### 🐛 Bug Fixes
-- Fix(netpol): remove registry-ingress policy — it breaks kubelet pulls under kube-router ([1c462f6](https://github.com/sislelabs/kuso/commit/1c462f6440569abe26767eea7a69ea1d12c01024))
+- Fix(netpol): remove registry-ingress policy — it breaks kubelet pulls under kube-router ([268b254](https://github.com/sislelabs/kuso/commit/268b254548ef100bc4200e0d5584ba5e69a621f9))
 
 ## [0.22.1] — 2026-07-29
 
 ### 🐛 Bug Fixes
-- Fix(netpol): allow kuso-buildkitd ingress to the registry ([6660541](https://github.com/sislelabs/kuso/commit/66605410977a5ff956fe73923b2762838174dca2))
-- Fix(namespaces): retry the kuso-server RoleBinding stamp on transient failure ([af1bfcd](https://github.com/sislelabs/kuso/commit/af1bfcd9a50a7e9b355436a28994376eac612944))
+- Fix(netpol): allow kuso-buildkitd ingress to the registry ([fe5c6b5](https://github.com/sislelabs/kuso/commit/fe5c6b5f9f31e0b73739c8e3793912eb56eee506))
+- Fix(namespaces): retry the kuso-server RoleBinding stamp on transient failure ([13ca0c7](https://github.com/sislelabs/kuso/commit/13ca0c7600a7c4b3f36f2a84f6a83eef5e49dec8))
 
 ### 🧪 Tests
-- Test(netpol): guard that registry ingress allows kuso-buildkitd ([1f33bfb](https://github.com/sislelabs/kuso/commit/1f33bfbe13558a5db86f86cfb54e1dbb051596a0))
+- Test(netpol): guard that registry ingress allows kuso-buildkitd ([51a7d06](https://github.com/sislelabs/kuso/commit/51a7d06f447c95c6ddd92ce5feb33f903a58ade3))
 
 ## [0.22.0] — 2026-07-29
 
 ### Other
-- Merge: adversarial-review remediation (3 CRIT + 9 HIGH + 9 MED) ([67db39e](https://github.com/sislelabs/kuso/commit/67db39e14e5a9abb68474ede421b685be509783e))
+- Merge: adversarial-review remediation (3 CRIT + 9 HIGH + 9 MED) ([b916c87](https://github.com/sislelabs/kuso/commit/b916c87f694fcce104835a37579adf2eb592b5bc))
 
 ### 🐛 Bug Fixes
-- Fix(crons,scaledown): http-cron suspend, finalizer sweep, optional secretRef, deadline, in-flight guard ([e6cd6c2](https://github.com/sislelabs/kuso/commit/e6cd6c223d39a4090cdb72483b4b64c9dca5652c))
-- Fix: import secret-ref rewrite, empty-branch promotion, SSRF/timeout nits, tlsSecret omitempty ([79c4b18](https://github.com/sislelabs/kuso/commit/79c4b189e6d69a4a2028f393249fd6931204088f))
-- Fix(updater,db): upgrade-path rollback, migration lock, CRD dry-run, minServer ([e089cb3](https://github.com/sislelabs/kuso/commit/e089cb3ed655814ac2268392aa3b15de5484fa86))
-- Fix(web): error boundaries, modal focus trap, real diffs, silent-mutation toasts ([3670e98](https://github.com/sislelabs/kuso/commit/3670e989f16cef6bf42a78243355a9c84ae0c9f7))
-- Fix(delete): reclaim secrets and PVCs so recreated resources don't inherit data ([34fa11e](https://github.com/sislelabs/kuso/commit/34fa11edf2f589bc569084543e47e3d0edd14f8f))
-- Fix(sleep): repair idle detection, replica restore, and excludePaths routing ([5edabd1](https://github.com/sislelabs/kuso/commit/5edabd10ba20ce4e8a1d973bfea3da39c2bf330a))
-- Fix(builds): keep production secrets out of preview builds; scope gh tokens ([e0623f4](https://github.com/sislelabs/kuso/commit/e0623f4d27d275841fe23f1c0fa5d65c1cefa6a4))
-- Fix(projects): isolate new projects in their own namespace by default ([d9acda3](https://github.com/sislelabs/kuso/commit/d9acda3f28a9834fe9e58b5efdbc6a9c8728c451))
-- Fix(mcp,compose): confirm gates, log-injection fencing, import fidelity ([cb5471f](https://github.com/sislelabs/kuso/commit/cb5471f4b9c5002b3ef71e6ebf304f2798840a05))
-- Fix(crons): validate onFailure secretRef ownership ([506a157](https://github.com/sislelabs/kuso/commit/506a157634627a40b8e6a20eafff44193d8acc03))
-- Fix(sql-browser): close COPY TO PROGRAM RCE on addon Postgres ([f74bd53](https://github.com/sislelabs/kuso/commit/f74bd53cbe1c75e5b02cfdbacf2f56787a507111))
-- Fix(netpol): lock down the in-cluster registry to build pods only ([6b40cf8](https://github.com/sislelabs/kuso/commit/6b40cf887fe7c69c0b551330238d913eafc6e22c))
-- Fix(rbac): stop custom roles forging instance-admin permissions ([4401a2b](https://github.com/sislelabs/kuso/commit/4401a2b830b39953aea8516c808023c0867c6e0e))
-- Fix(cli): confirmDestructive fails closed in non-interactive contexts ([2156dae](https://github.com/sislelabs/kuso/commit/2156daef1f4d9d29e4f8d7774d08461ed3cc408e))
+- Fix(crons,scaledown): http-cron suspend, finalizer sweep, optional secretRef, deadline, in-flight guard ([5a49f38](https://github.com/sislelabs/kuso/commit/5a49f380900fa68442eb0dde7d7db311fd86a315))
+- Fix: import secret-ref rewrite, empty-branch promotion, SSRF/timeout nits, tlsSecret omitempty ([0def840](https://github.com/sislelabs/kuso/commit/0def84079789aefc848b96848f1eab9842baa48e))
+- Fix(updater,db): upgrade-path rollback, migration lock, CRD dry-run, minServer ([56d72ec](https://github.com/sislelabs/kuso/commit/56d72ec1d72673d9a86e5e8e9efab99a3ee31f49))
+- Fix(web): error boundaries, modal focus trap, real diffs, silent-mutation toasts ([e5c97fc](https://github.com/sislelabs/kuso/commit/e5c97fc72d8e6758094e6d3c4bae6cbbf728331b))
+- Fix(delete): reclaim secrets and PVCs so recreated resources don't inherit data ([81cfb2b](https://github.com/sislelabs/kuso/commit/81cfb2bff9299f5b3cf251ec1950585e7940b409))
+- Fix(sleep): repair idle detection, replica restore, and excludePaths routing ([5b435f0](https://github.com/sislelabs/kuso/commit/5b435f0dd71e4225ca5f7fbd44129dd739f78f86))
+- Fix(builds): keep production secrets out of preview builds; scope gh tokens ([ce46e1c](https://github.com/sislelabs/kuso/commit/ce46e1c06cbb32d6df39546b2242283000bfbf0b))
+- Fix(projects): isolate new projects in their own namespace by default ([228c70e](https://github.com/sislelabs/kuso/commit/228c70e6f3f1ad1b0dd661c0447e5f5e16ee720c))
+- Fix(mcp,compose): confirm gates, log-injection fencing, import fidelity ([7228fb1](https://github.com/sislelabs/kuso/commit/7228fb18fb5a4a42bb9c0356d287a04223b77184))
+- Fix(crons): validate onFailure secretRef ownership ([281552f](https://github.com/sislelabs/kuso/commit/281552f06025d19c814a96045ddc7274037e8dff))
+- Fix(sql-browser): close COPY TO PROGRAM RCE on addon Postgres ([79a8d46](https://github.com/sislelabs/kuso/commit/79a8d4643d4a0add4922f91743daa738154cb1a2))
+- Fix(netpol): lock down the in-cluster registry to build pods only ([6b60a26](https://github.com/sislelabs/kuso/commit/6b60a26ecb6348ec28742ba37fdc3f2bc066a51a))
+- Fix(rbac): stop custom roles forging instance-admin permissions ([29b5473](https://github.com/sislelabs/kuso/commit/29b5473a3f7c4a3baa9443cbe78ecee216967447))
+- Fix(cli): confirmDestructive fails closed in non-interactive contexts ([936f94c](https://github.com/sislelabs/kuso/commit/936f94c418f9cae88923216f1d3853b2d071e798))
 
 ## [0.21.15] — 2026-07-26
 
 ### 🐛 Bug Fixes
-- Fix(cli): add `cron edit-service` — service crons had no edit path ([71e61a1](https://github.com/sislelabs/kuso/commit/71e61a1744e9988f15dba3c9b294c5a13d004bb4))
+- Fix(cli): add `cron edit-service` — service crons had no edit path ([c7e7484](https://github.com/sislelabs/kuso/commit/c7e748483bf835ab1636627c1b613ac6dad44ec5))
 
 ## [0.21.14] — 2026-07-26
 
 ### ✨ Features
-- Feat(crons): pinImage opt-out + protect cron images from the sweep ([5ab7642](https://github.com/sislelabs/kuso/commit/5ab7642817f51bae71062f2daafb10d67e28cf60))
+- Feat(crons): pinImage opt-out + protect cron images from the sweep ([e23c492](https://github.com/sislelabs/kuso/commit/e23c4927a9956f15e1c46ab74f042698563076b7))
 
 ### 🐛 Bug Fixes
-- Fix(runs): stop managed-secret placeholders shadowing the real secret ([b01c5f8](https://github.com/sislelabs/kuso/commit/b01c5f81e712ae0662de5f63099928b5b0248c4b))
+- Fix(runs): stop managed-secret placeholders shadowing the real secret ([ae0f73f](https://github.com/sislelabs/kuso/commit/ae0f73f03b7041467f84d27bbcfb3aa95aa7bde1))
 
 ## [0.21.13] — 2026-07-26
 
 ### 🐛 Bug Fixes
-- Fix(builds): match cron spec.service on both FQN and short name ([71bf10e](https://github.com/sislelabs/kuso/commit/71bf10e6d4c4b2fcdcaaca4852952416c7b48879))
+- Fix(builds): match cron spec.service on both FQN and short name ([75c29de](https://github.com/sislelabs/kuso/commit/75c29dee936d76cff4768e9ca701795925b84e76))
 
 ## [0.21.12] — 2026-07-26
 
 ### 🐛 Bug Fixes
-- Fix(builds): repoint crons at the new image on every deploy ([6359ed7](https://github.com/sislelabs/kuso/commit/6359ed7530a5247a9381a2f53ca66e27b00c0b8f))
+- Fix(builds): repoint crons at the new image on every deploy ([a6bc837](https://github.com/sislelabs/kuso/commit/a6bc8370324c8f001894236012d08c6662821ea9))
 
 ## [0.21.11] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(cli): rollback env targeting, FTS docs, dead flags, paging ([7af8495](https://github.com/sislelabs/kuso/commit/7af849502e433aae19ff16bc977bfd90263ff622))
+- Fix(cli): rollback env targeting, FTS docs, dead flags, paging ([da1deca](https://github.com/sislelabs/kuso/commit/da1deca566f55e5a124ec66583ab50c3ded69dbc))
 
 ## [0.21.10] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(operator,cli): placement panic, cron alerting, -o table, empty images ([78c7d66](https://github.com/sislelabs/kuso/commit/78c7d66a8bdee976bc20d0168acc59c2fd7e6c38))
+- Fix(operator,cli): placement panic, cron alerting, -o table, empty images ([043a52b](https://github.com/sislelabs/kuso/commit/043a52b42ae8a94450e1827355448937119439c4))
 
 ## [0.21.9] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(rbac): grant updater the RBAC it applies; stop shipping what it can't ([6535bb2](https://github.com/sislelabs/kuso/commit/6535bb2d14db1ecdf65def3302628bfbad9ea58b))
+- Fix(rbac): grant updater the RBAC it applies; stop shipping what it can't ([ac4a5d3](https://github.com/sislelabs/kuso/commit/ac4a5d3133a27907293470747cf0c3bc0891d5ef))
 
 ## [0.21.8] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(addons,projects): delete-exclude key, clone subscriptions, publicEnv propagation ([52fed6f](https://github.com/sislelabs/kuso/commit/52fed6f9b3c1511e4a51274043c623641160e9d8))
-- Fix(redis-ha,rbac): sentinel readiness probe auth + updater RBAC gaps ([11361aa](https://github.com/sislelabs/kuso/commit/11361aa75ac260618c5730479fa98d89982e6452))
+- Fix(addons,projects): delete-exclude key, clone subscriptions, publicEnv propagation ([fd7dc7b](https://github.com/sislelabs/kuso/commit/fd7dc7ba1893fe8fd397b4dbefa8672b12aca274))
+- Fix(redis-ha,rbac): sentinel readiness probe auth + updater RBAC gaps ([5d1b1e8](https://github.com/sislelabs/kuso/commit/5d1b1e8107ce4e94f30a08593d1834093e7dfe4a))
 
 ## [0.21.7] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(addons): stop a new addon's conn leaking into unsubscribed envs ([eba6a7d](https://github.com/sislelabs/kuso/commit/eba6a7d0cfdf12fad1cd6bda549b7b38bbde26a3))
+- Fix(addons): stop a new addon's conn leaking into unsubscribed envs ([a2c0184](https://github.com/sislelabs/kuso/commit/a2c0184c0166c62ea38a2151fb8f6109548c705e))
 
 ## [0.21.6] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(platform): preview data leaks, env-literal drift, ref slugification ([ade5e98](https://github.com/sislelabs/kuso/commit/ade5e98808ea6da04278b99699fff2492b27301f))
+- Fix(platform): preview data leaks, env-literal drift, ref slugification ([50f6882](https://github.com/sislelabs/kuso/commit/50f6882732a31b6604095d892849f6b084d699c4))
 
 ## [0.21.5] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(canvas): filter services by env-group so clone services don't duplicate in prod ([f0ad352](https://github.com/sislelabs/kuso/commit/f0ad3529274dfc7467f770ae45ce4deaa364c484))
+- Fix(canvas): filter services by env-group so clone services don't duplicate in prod ([30688a8](https://github.com/sislelabs/kuso/commit/30688a8140238082e8efa4887436c711337b5511))
 
 ## [0.21.4] — 2026-07-25
 
 ### 🐛 Bug Fixes
-- Fix(env-group): stamp service label on cloned service (prod-canvas duplicate) ([92a0144](https://github.com/sislelabs/kuso/commit/92a0144f52a40b6608af92bf37604c6297d9a95e))
+- Fix(env-group): stamp service label on cloned service (prod-canvas duplicate) ([3094073](https://github.com/sislelabs/kuso/commit/30940730df3b9d956a58c68bbb73767eb4edd7fc))
 
 ## [0.21.3] — 2026-07-24
 
 ### 🐛 Bug Fixes
-- Fix(instance-addon): grant role privileges on public schema (PG15+) ([db8a5f9](https://github.com/sislelabs/kuso/commit/db8a5f9bb3014311fd898e20b3af5310326b1b11))
+- Fix(instance-addon): grant role privileges on public schema (PG15+) ([bb294ec](https://github.com/sislelabs/kuso/commit/bb294ec8ab8423ca2177b382fedb890f989d7daf))
 
 ## [0.21.2] — 2026-07-24
 
 ### 🐛 Bug Fixes
-- Fix(env-group): clean up instance addon DB/role/secret on clone rollback + delete (review medium) ([8abd8fd](https://github.com/sislelabs/kuso/commit/8abd8fde557690d9d7c9036014a0f513cbda3b5f))
-- Fix(env): restore spec.kind fallback in delete-guard (review low) ([a44f803](https://github.com/sislelabs/kuso/commit/a44f8031eb60d1a3e1007b12940ae7546d167e9d))
-- Fix(env): stop treating env-group clones as production (spec.kind overload) ([799361b](https://github.com/sislelabs/kuso/commit/799361bf62fc3c26e034c8b51147d6031ff33109))
-- Fix(env-group): clone provisions instance-shared addons (THE crash fix) ([a4ff482](https://github.com/sislelabs/kuso/commit/a4ff4824a2373a7452493d8d130f78c304f42624))
+- Fix(env-group): clean up instance addon DB/role/secret on clone rollback + delete (review medium) ([d718feb](https://github.com/sislelabs/kuso/commit/d718feb8f73a7db8e3e6e9b6177ee2699f9a5c7e))
+- Fix(env): restore spec.kind fallback in delete-guard (review low) ([d01f35f](https://github.com/sislelabs/kuso/commit/d01f35f5d89992f6ab46ef5d6456035faffdcadd))
+- Fix(env): stop treating env-group clones as production (spec.kind overload) ([64c02e0](https://github.com/sislelabs/kuso/commit/64c02e007266679faea329b676ff0be99243f2c3))
+- Fix(env-group): clone provisions instance-shared addons (THE crash fix) ([c152822](https://github.com/sislelabs/kuso/commit/c152822a471be942e89df6f3bd274ed536d44c97))
 
 ## [0.21.1] — 2026-07-23
 
 ### Other
-- Merge: env-secret editor visibility + env-group clone secret fix ([8a0f92e](https://github.com/sislelabs/kuso/commit/8a0f92ebc7bb9dae36a49ce51ce9def5a513240d))
+- Merge: env-secret editor visibility + env-group clone secret fix ([b0c2a29](https://github.com/sislelabs/kuso/commit/b0c2a2941ebf5eefe9828e20582fe6788977aa75))
 
 ### ✨ Features
-- Feat(env): CLI + web surface for managed-secret env vars ([aadf5ca](https://github.com/sislelabs/kuso/commit/aadf5ca5c4691759a611653e7f2215a65ff26b42))
-- Feat(env): surface <service>-secrets keys as first-class env vars ([5652f99](https://github.com/sislelabs/kuso/commit/5652f99b134b251f44f175b92c157a57908fd5ed))
+- Feat(env): CLI + web surface for managed-secret env vars ([870b991](https://github.com/sislelabs/kuso/commit/870b991f73eee308904a1f598613ffe0b72b3453))
+- Feat(env): surface <service>-secrets keys as first-class env vars ([bf88c27](https://github.com/sislelabs/kuso/commit/bf88c2782bffce679dee0d1abe4f0255efc08113))
 
 ### 🐛 Bug Fixes
-- Fix(env): release-review highs — clone secret survives churn + no silent delete ([1b721de](https://github.com/sislelabs/kuso/commit/1b721de7c2f2c54de604ea2458503333aaff5f96))
-- Fix(env): enrich GET /env with managed-secret keys + nil-safe guard ([ef5c9cb](https://github.com/sislelabs/kuso/commit/ef5c9cb797a06411a75f61752383274435629556))
-- Fix(env-group): clone carries the service's own managed secrets ([6f66741](https://github.com/sislelabs/kuso/commit/6f66741895c941b7b445661f196c0359a6e0952e))
+- Fix(env): release-review highs — clone secret survives churn + no silent delete ([dfad935](https://github.com/sislelabs/kuso/commit/dfad935eb6343d104d223efaa83724e794012dfe))
+- Fix(env): enrich GET /env with managed-secret keys + nil-safe guard ([f5ac36b](https://github.com/sislelabs/kuso/commit/f5ac36bd8512550b2dea94bd93605861dc3d8690))
+- Fix(env-group): clone carries the service's own managed secrets ([453b28d](https://github.com/sislelabs/kuso/commit/453b28dcbe92ccffa141604176a1dc7dfde85d8b))
 
 ### 📝 Docs
-- Docs: design for surfacing <service>-secrets keys in env editor ([0829dd8](https://github.com/sislelabs/kuso/commit/0829dd8f318284ba75ab570086a6dd7ae6fb332c))
 
 ## [0.21.0] — 2026-07-23
 
 ### Other
-- Merge: Openship-inspired features + 50-finding platform-review fixes ([f0c9c8c](https://github.com/sislelabs/kuso/commit/f0c9c8c35d3f478ac6996468ce7b90441be8a24e))
+- Merge: Openship-inspired features + 50-finding platform-review fixes ([8589586](https://github.com/sislelabs/kuso/commit/85895867c22f91b34709cf9163e0dd5925bb89fe))
 
 ### ✨ Features
-- Feat(addon): mysql restore env + web picker + docs ([71033bd](https://github.com/sislelabs/kuso/commit/71033bdc4d8e68a17f8f805020b51a4cec8590bd))
-- Feat(addon): mysql validation/HA gating + backup CronJob + image tooling ([c748f63](https://github.com/sislelabs/kuso/commit/c748f6371c01c1d0830515cc7594a1fa567a86ae))
-- Feat(addon): mysql kind chart template (statefulset/service/conn) ([1a2d0b5](https://github.com/sislelabs/kuso/commit/1a2d0b5e63606076f95203e28862b55d651b1c75))
-- Feat(backup): mysql producer in registry ([e5d8068](https://github.com/sislelabs/kuso/commit/e5d8068595170ebb2230dcad3d34b95aaafa3088))
-- Feat(snapshot): apiv1 wiring + docs for snapshotBeforeDeploy ([3c903f1](https://github.com/sislelabs/kuso/commit/3c903f184069150f4b0e11a304d12b8563a2c9b8))
-- Feat(snapshot): concrete pre-deploy snapshotter + main.go wiring ([47a079d](https://github.com/sislelabs/kuso/commit/47a079dd33f80219664b8ac06ed8c4d41aa8f956))
-- Feat(snapshot): record snapshot keys on release-failed build ([7d75074](https://github.com/sislelabs/kuso/commit/7d75074f9012766747ef4d587a5d069d496bb7ac))
-- Feat(snapshot): Snapshotter seam + pre-deploy hook in build poller ([20db88d](https://github.com/sislelabs/kuso/commit/20db88d6461278edc028df58bce977c83b596a22))
-- Feat(snapshot): propagate snapshotBeforeDeploy service->env ([efe6926](https://github.com/sislelabs/kuso/commit/efe6926878f8164373f9e478303df690b9b07b02))
-- Feat(snapshot): add snapshotBeforeDeploy to service+env spec/CRD ([3ad0408](https://github.com/sislelabs/kuso/commit/3ad0408851f0d4ca599ff20e0c76a80724bfa4a6))
-- Feat(backup): kind-aware restore via producer registry ([083f433](https://github.com/sislelabs/kuso/commit/083f43346d6199832f2d63eeec2c3c99993d4cb2))
-- Feat(backup): mongodb backup CronJob branch + mongodb-tools/redis in image ([32d9b90](https://github.com/sislelabs/kuso/commit/32d9b90ff5e8046c3a8d03011bcbbc5c68856e92))
-- Feat(backup): producer registry (postgres/redis/mongodb restore) ([a4baa66](https://github.com/sislelabs/kuso/commit/a4baa6633cd85e958de846f4339e9a34e9a79bbf))
-- Feat(backup): verify sha256 manifest on restore, abort on mismatch ([9741912](https://github.com/sislelabs/kuso/commit/9741912b7f448a98d46ba7a6065ab9f1896b46a4))
-- Feat(backup): write sha256 manifest beside pg/redis backups ([63435cc](https://github.com/sislelabs/kuso/commit/63435ccc82aef10e0083f1d1598daaa64df463d7))
-- Feat(backup): manifest type + package for integrity metadata ([a8bd16e](https://github.com/sislelabs/kuso/commit/a8bd16ee0e27526ee668f02180fb12ccccb1b4ac))
-- Feat(cli): add 'kuso api' raw passthrough command with --jq ([cbea812](https://github.com/sislelabs/kuso/commit/cbea81273e03d5c2ee0f3b9578e6a5d8be20a467))
-- Feat(cli): body/path/method assembly for kuso api ([a47b005](https://github.com/sislelabs/kuso/commit/a47b005de0bad0bbf98c3e733778e2080381f5ae))
-- Feat(cli): add KusoClient.Raw passthrough method ([d6c5fb7](https://github.com/sislelabs/kuso/commit/d6c5fb72308001a9ecf8591e38246d38ea4a7fac))
+- Feat(addon): mysql restore env + web picker + docs ([bb69a3b](https://github.com/sislelabs/kuso/commit/bb69a3b29cb365caab363e7e2ee651b9268cddd2))
+- Feat(addon): mysql validation/HA gating + backup CronJob + image tooling ([936405e](https://github.com/sislelabs/kuso/commit/936405e0b49d0f61b47b85fe440a499e0f10e694))
+- Feat(addon): mysql kind chart template (statefulset/service/conn) ([71987de](https://github.com/sislelabs/kuso/commit/71987dedb23773d2416643c34954b148e81d5cf6))
+- Feat(backup): mysql producer in registry ([a882793](https://github.com/sislelabs/kuso/commit/a8827937cadf8c92ecaf0faef29d892ea028f7f3))
+- Feat(snapshot): apiv1 wiring + docs for snapshotBeforeDeploy ([5a9e901](https://github.com/sislelabs/kuso/commit/5a9e9016697fc73bfbfaeeceb61c162dd24af51a))
+- Feat(snapshot): concrete pre-deploy snapshotter + main.go wiring ([b86c372](https://github.com/sislelabs/kuso/commit/b86c3722ea6d56eb3637e1730a47bad2fbbe5068))
+- Feat(snapshot): record snapshot keys on release-failed build ([6defd88](https://github.com/sislelabs/kuso/commit/6defd880a8e1decf7431280595dc5abb8bb3f701))
+- Feat(snapshot): Snapshotter seam + pre-deploy hook in build poller ([dee51c9](https://github.com/sislelabs/kuso/commit/dee51c94ce9814062ed8a64543e5c5417defb29f))
+- Feat(snapshot): propagate snapshotBeforeDeploy service->env ([a9d09f4](https://github.com/sislelabs/kuso/commit/a9d09f4273793a2aa8339a1d3468edfe20c4cbc3))
+- Feat(snapshot): add snapshotBeforeDeploy to service+env spec/CRD ([03651f9](https://github.com/sislelabs/kuso/commit/03651f96af0d7563ad1706b3e9f0e2fe6b700e2d))
+- Feat(backup): kind-aware restore via producer registry ([1d1000c](https://github.com/sislelabs/kuso/commit/1d1000c21a454ec2805fde79b0ac7e6479b07c91))
+- Feat(backup): mongodb backup CronJob branch + mongodb-tools/redis in image ([77abe50](https://github.com/sislelabs/kuso/commit/77abe503a425e95cc07bbe906d63e441fee5cdb9))
+- Feat(backup): producer registry (postgres/redis/mongodb restore) ([e7e4a48](https://github.com/sislelabs/kuso/commit/e7e4a486be544865462a20c59220cffb26762f32))
+- Feat(backup): verify sha256 manifest on restore, abort on mismatch ([c922f24](https://github.com/sislelabs/kuso/commit/c922f24f9b2ba654a7d419f5baa9acf84a45d75c))
+- Feat(backup): write sha256 manifest beside pg/redis backups ([0632f47](https://github.com/sislelabs/kuso/commit/0632f471abcffd5bf8b19022914729e75054e4cf))
+- Feat(backup): manifest type + package for integrity metadata ([369dedc](https://github.com/sislelabs/kuso/commit/369dedcc1fedca8dea679a2e5fda1bda6ca48034))
+- Feat(cli): add 'kuso api' raw passthrough command with --jq ([f2f1bf9](https://github.com/sislelabs/kuso/commit/f2f1bf950b18f6c90e1d591bf82acf28a0016456))
+- Feat(cli): body/path/method assembly for kuso api ([3dedd46](https://github.com/sislelabs/kuso/commit/3dedd462bd3f1846836e7733bcd75f05cd768bc0))
+- Feat(cli): add KusoClient.Raw passthrough method ([d36a1a9](https://github.com/sislelabs/kuso/commit/d36a1a9c67378e17752b09fdf50b9e8c22e562de))
 
 ### 🐛 Bug Fixes
-- Fix(backup): retention prune is best-effort under pipefail ([40f0b71](https://github.com/sislelabs/kuso/commit/40f0b71ddfc0d78ce56067b58d9483f21c39606c))
-- Fix(backup): pg_dump --clean --if-exists so restore lands on a populated DB ([8298a93](https://github.com/sislelabs/kuso/commit/8298a937e6a0e09ba93ea84c36df46c2a4676fa0))
-- Fix(projects): drift HPA-guard duplicate + project-name validation (P2/P3) ([e798917](https://github.com/sislelabs/kuso/commit/e79891709959d46899a5239bfe89c64ddcbcd2ac))
-- Fix(web+cli+mcp): contract + safety bugs (P1/P2/P3) ([3581cd8](https://github.com/sislelabs/kuso/commit/3581cd831e302bf9de148f8ef8b3bc65eff6b4e2))
-- Fix(reconcile+nodes): races and lifecycle state-machine gaps (P2/P3) ([9ea17e6](https://github.com/sislelabs/kuso/commit/9ea17e66437d91acc050430a06b23e49a5e412c2))
-- Fix(operator): blast-radius + field-drop guards (P1/P2) ([6a4f221](https://github.com/sislelabs/kuso/commit/6a4f221f191e91a2fffa14e266f954e24408addb))
-- Fix(security): authz gaps, SSRF, secret leaks, supply-chain (P1/P2/P3) ([09d64d3](https://github.com/sislelabs/kuso/commit/09d64d3e39181d905c356c2070092481b13043e0))
-- Fix(backup): data-integrity hardening (7 P1 + S3 SSRF) ([77e83c5](https://github.com/sislelabs/kuso/commit/77e83c5744f27d4ae3e4b04bf72f3d3b2a930cc0))
-- Fix(backup): exclude .manifest.json sidecars from backup list ([f2a699e](https://github.com/sislelabs/kuso/commit/f2a699e181751093dad1d83eda61865ce05f8db7))
+- Fix(backup): retention prune is best-effort under pipefail ([d0020fc](https://github.com/sislelabs/kuso/commit/d0020fc364421c32bb1fdeb7e85ddebcc2d05c3c))
+- Fix(backup): pg_dump --clean --if-exists so restore lands on a populated DB ([643d0b4](https://github.com/sislelabs/kuso/commit/643d0b4517f7b27b37644dacb6c8c868d1d82e6c))
+- Fix(projects): drift HPA-guard duplicate + project-name validation (P2/P3) ([7d0c01c](https://github.com/sislelabs/kuso/commit/7d0c01c8388586f97e34a8ddb96d56c32a7dea28))
+- Fix(web+cli+mcp): contract + safety bugs (P1/P2/P3) ([220f96c](https://github.com/sislelabs/kuso/commit/220f96cf8712bb38d33867ef7585579287ca4dfa))
+- Fix(reconcile+nodes): races and lifecycle state-machine gaps (P2/P3) ([e65f924](https://github.com/sislelabs/kuso/commit/e65f924b2fbdbed5761d55b637858d43a68708f8))
+- Fix(operator): blast-radius + field-drop guards (P1/P2) ([2d247a2](https://github.com/sislelabs/kuso/commit/2d247a2e607cffcbce6a990a3afc156b1323fb90))
+- Fix(security): authz gaps, SSRF, secret leaks, supply-chain (P1/P2/P3) ([53fae86](https://github.com/sislelabs/kuso/commit/53fae86d49d6c452a45c123b4ce045aa522bb8f7))
+- Fix(backup): data-integrity hardening (7 P1 + S3 SSRF) ([95d52d9](https://github.com/sislelabs/kuso/commit/95d52d9d9bf85940a753c982dd7119df48b8aa7f))
+- Fix(backup): exclude .manifest.json sidecars from backup list ([3d661b5](https://github.com/sislelabs/kuso/commit/3d661b5e81d1d690af3950e9d498bf5602302dec))
 
 ### 📝 Docs
-- Docs: deep multi-agent platform review (50 verified findings) ([5d53641](https://github.com/sislelabs/kuso/commit/5d53641886c6eee15f107c484315550cd7a1622c))
-- Docs: implementation plans for pieces 4 (pre-deploy snapshot) + 5 (mysql kind) ([08afc62](https://github.com/sislelabs/kuso/commit/08afc628ec6f3237325959324462befb135722e1))
-- Docs(backup): piece 3 rollout note (registry + mongodb) ([a663871](https://github.com/sislelabs/kuso/commit/a663871ce2c923953137cde0a27362d09cd4b6be))
-- Docs: revise piece 3 (registry + mongodb, native dumps) + plan ([d345043](https://github.com/sislelabs/kuso/commit/d345043ea37c9f5c523baf12eb0bf432a430eb46))
-- Docs(backup): manifest/verify rollout note (piece 2) ([93c7260](https://github.com/sislelabs/kuso/commit/93c72600976f25dd7d551916c006b0558ccc938f))
-- Docs: implementation plan for backup manifest+verify (piece 2) ([0b09de8](https://github.com/sislelabs/kuso/commit/0b09de8479294c3488d7bd41f6fc5c272e9f9549))
-- Docs(cli): document 'kuso api' raw passthrough in CLAUDE.md ([ae20e48](https://github.com/sislelabs/kuso/commit/ae20e4861c10deca2f2714effde49b6bbc31b642))
-- Docs: implementation plan for kuso api passthrough (piece 1) ([51f99f2](https://github.com/sislelabs/kuso/commit/51f99f2da0ed412d8dd88ee5878d14f54fc59715))
-- Docs: design for Openship-inspired improvements (5 pieces) ([1416c60](https://github.com/sislelabs/kuso/commit/1416c600425491f8b4b1e54c0924c5c6f6df475f))
+- Docs: deep multi-agent platform review (50 verified findings) ([108c44e](https://github.com/sislelabs/kuso/commit/108c44ee7befb38940709cb128c49d6490607a94))
+- Docs: implementation plans for pieces 4 (pre-deploy snapshot) + 5 (mysql kind) ([6e23a82](https://github.com/sislelabs/kuso/commit/6e23a82d9319a5f3273ed3af9b523bb6a10261c6))
+- Docs(backup): piece 3 rollout note (registry + mongodb) ([a1636b0](https://github.com/sislelabs/kuso/commit/a1636b0e0684e6ba730634450e05ad7331c3d5e4))
+- Docs: revise piece 3 (registry + mongodb, native dumps) + plan ([7f8f6b3](https://github.com/sislelabs/kuso/commit/7f8f6b30685f378bd042b006db344e25c472a191))
+- Docs(backup): manifest/verify rollout note (piece 2) ([35f8898](https://github.com/sislelabs/kuso/commit/35f889875057778153993adf1413ecd5e00c94b9))
+- Docs: implementation plan for backup manifest+verify (piece 2) ([3047dfb](https://github.com/sislelabs/kuso/commit/3047dfb12043b6e64cc90c747b8f4510824d0267))
+- Docs(cli): document 'kuso api' raw passthrough in CLAUDE.md ([ab1ca7d](https://github.com/sislelabs/kuso/commit/ab1ca7dd54d53320169ac4728253a0586b9e3dd2))
+- Docs: implementation plan for kuso api passthrough (piece 1) ([a09a66a](https://github.com/sislelabs/kuso/commit/a09a66a0d53cbb2e19fdc68167ed8c9ce70f8819))
 
 ## [0.20.2] — 2026-07-15
 
 ### Other
-- DB browser: logical-database picker for multi-DB postgres addons ([713c5f6](https://github.com/sislelabs/kuso/commit/713c5f672c4d0531df4a411ea9ec4a87eb83a1c6))
+- DB browser: logical-database picker for multi-DB postgres addons ([1dfa744](https://github.com/sislelabs/kuso/commit/1dfa744a1c9c14aebecb0f64bf09e8f496f27320))
 
 ## [0.20.1] — 2026-07-15
 
 ### Other
-- Map tlsSecret through the AddDomain + create-service HTTP handlers ([3df5f70](https://github.com/sislelabs/kuso/commit/3df5f703cac20731069fbda591c7c4c50dad99a6))
+- Map tlsSecret through the AddDomain + create-service HTTP handlers ([fcc5f46](https://github.com/sislelabs/kuso/commit/fcc5f46f9dde2bc14a16622e602d7bc36929ae16))
 
 ## [0.20.0] — 2026-07-15
 
 ### Other
-- Wildcard hosts with pre-provisioned certs (kills the per-tenant LE ceiling) ([5a00b12](https://github.com/sislelabs/kuso/commit/5a00b120b96d0f43361599d107634030e7b0013a))
-- Branch-change propagation + platformApiEgress opt-in ([7010d1b](https://github.com/sislelabs/kuso/commit/7010d1b019a3f6b6eea61108cac9f8b73778761f))
+- Wildcard hosts with pre-provisioned certs (kills the per-tenant LE ceiling) ([d51b0eb](https://github.com/sislelabs/kuso/commit/d51b0eb04d83c35d65a88d181f79410d96db6f5e))
+- Branch-change propagation + platformApiEgress opt-in ([9cd22b1](https://github.com/sislelabs/kuso/commit/9cd22b1ee784cb0fe9f3341bbcb16a8f75e72722))
 
 ## [0.19.1] — 2026-07-14
 
 ### 🐛 Bug Fixes
-- Fix(operator): addon backup CronJobs degrade gracefully without S3 config ([0bcf53e](https://github.com/sislelabs/kuso/commit/0bcf53e3d8a0cdefdddf21c731d2037ace513ef8))
+- Fix(operator): addon backup CronJobs degrade gracefully without S3 config ([b1f2061](https://github.com/sislelabs/kuso/commit/b1f2061ffafc0e3ffe4b18c6a02c59732bcd8802))
 
 ## [0.19.0] — 2026-07-14
 
 ### 🐛 Bug Fixes
-- Fix: review round — regressions found by post-fix code review ([37e1639](https://github.com/sislelabs/kuso/commit/37e1639ac82a0e547dcabbb8331f54a0e851a285))
-- Fix: platform review wave 2 — findings 9-12,17,18,30-36,39-43,47,48,51 ([24fffde](https://github.com/sislelabs/kuso/commit/24fffdeca52aa06d4e811c1ab82a2031670a2141))
-- Fix: block control-plane secret injection via workload CRDs (finding 16) ([b9923ac](https://github.com/sislelabs/kuso/commit/b9923acf22b53045d27d4db9f8db159cf6c141e6))
-- Fix: platform review wave 1 — findings 1-8,13-15,19-29,37,38,44-46,49-61 ([b3ab60c](https://github.com/sislelabs/kuso/commit/b3ab60cec610ad3f6969258a0a278737a58ba7fa))
-- Fix(cli): sync addon --kind list with the chart (valkey, mongodb, rabbitmq) ([e6bc889](https://github.com/sislelabs/kuso/commit/e6bc88954e3f5d550f43491a0dfa0da3e628691b))
+- Fix: review round — regressions found by post-fix code review ([96abf08](https://github.com/sislelabs/kuso/commit/96abf0807291651ac9d67b2c10b1622fd1e20433))
+- Fix: platform review wave 2 — findings 9-12,17,18,30-36,39-43,47,48,51 ([7edcb75](https://github.com/sislelabs/kuso/commit/7edcb7583d06484236710ef913c6440e9eb25537))
+- Fix: block control-plane secret injection via workload CRDs (finding 16) ([71b08b1](https://github.com/sislelabs/kuso/commit/71b08b1b4fb3f3f905485052593a16ba08aacbee))
+- Fix: platform review wave 1 — findings 1-8,13-15,19-29,37,38,44-46,49-61 ([66b621f](https://github.com/sislelabs/kuso/commit/66b621fa211c31678d1332ae5fa625f28fae294a))
+- Fix(cli): sync addon --kind list with the chart (valkey, mongodb, rabbitmq) ([d387bee](https://github.com/sislelabs/kuso/commit/d387bee07d71b359d535a6552a8476f9a688b44d))
 
 ### 📝 Docs
-- Docs(readme): rewrite the root README ([ff88910](https://github.com/sislelabs/kuso/commit/ff8891011626a3ac6a387e3cee390c6490bd197b))
-- Docs: accuracy pass across docs/, sub-READMEs, and .claude/skills ([79c2d8b](https://github.com/sislelabs/kuso/commit/79c2d8bf3fd1c591a693736290862f02700b358c))
-- Docs(skill): update kuso skill to v0.18.128 for operator agents ([fd50b7b](https://github.com/sislelabs/kuso/commit/fd50b7bc4079eef240564f18c7ac6ca210bab6e6))
-- Docs(skill): clarify that push/merge to main auto-deploys ([ef92605](https://github.com/sislelabs/kuso/commit/ef92605d4c9db3b2d85580884e8c428b2c4b8edb))
+- Docs(readme): rewrite the root README ([ef459c4](https://github.com/sislelabs/kuso/commit/ef459c4ea6fa37c58ce26afbce8597560eed74f1))
+- Docs: accuracy pass across docs/, sub-READMEs, and .claude/skills ([6e62c63](https://github.com/sislelabs/kuso/commit/6e62c6353dac93547d284339e9c054b064a7d654))
+- Docs(skill): update kuso skill to v0.18.128 for operator agents ([17a6230](https://github.com/sislelabs/kuso/commit/17a62308640b8a630a7e68faf8393d9ccb1b5974))
+- Docs(skill): clarify that push/merge to main auto-deploys ([e5c0bbd](https://github.com/sislelabs/kuso/commit/e5c0bbd09861df813e0d9219eceebd14d3214760))
 
 ## [0.18.128] — 2026-07-12
 
 ### 🐛 Bug Fixes
-- Fix: close gaps found in adversarial review of the platform-review fixes ([7d5f700](https://github.com/sislelabs/kuso/commit/7d5f700d63b59d98e2ddbf7eacf7bb97715d4fa8))
-- Fix: remaining platform-review findings (reliability, DX) ([cdd7811](https://github.com/sislelabs/kuso/commit/cdd7811f4e5e6c3b68fb1809d23a58ef39c2a1fa))
-- Fix: platform-review findings (security, DX, scalability, UX) ([c57102e](https://github.com/sislelabs/kuso/commit/c57102e219fdfe9baf472399a458e97b3894e2db))
-- Fix(builds): cancel builds for deleted/force-pushed refs instead of paging ([238ed88](https://github.com/sislelabs/kuso/commit/238ed8804480a9aaae25e8d28dec0e3ff1b07cf7))
-- Fix(server): archived build records carry a real FinishedAt ([53ae4e4](https://github.com/sislelabs/kuso/commit/53ae4e401e933c058695e1478cdaed5d3741b341))
+- Fix: close gaps found in adversarial review of the platform-review fixes ([350cb0f](https://github.com/sislelabs/kuso/commit/350cb0f40ddab3ef2398306df2caf29d001ec268))
+- Fix: remaining platform-review findings (reliability, DX) ([024022b](https://github.com/sislelabs/kuso/commit/024022b61271bba407d0ec8370c90601d426ca74))
+- Fix: platform-review findings (security, DX, scalability, UX) ([4ea744d](https://github.com/sislelabs/kuso/commit/4ea744d832a5052d7dc097b3dc124c0212ac56a7))
+- Fix(builds): cancel builds for deleted/force-pushed refs instead of paging ([932ea05](https://github.com/sislelabs/kuso/commit/932ea05aee43cf936ec22b1ea88639b80d889834))
+- Fix(server): archived build records carry a real FinishedAt ([8b27b9d](https://github.com/sislelabs/kuso/commit/8b27b9d84c9e8b2f11081135f2ff9e2f6c743fe1))
 
 ## [0.18.127] — 2026-07-09
 
 ### 🐛 Bug Fixes
-- Fix: canvas latest-build badge survives the 24h build-CR retention sweep ([ed1e356](https://github.com/sislelabs/kuso/commit/ed1e3561056c5a2baafcfb6d8e4a7baf15114bd4))
-- Fix(server): addon-event env refresh no longer re-leaks shared secrets ([1663bb7](https://github.com/sislelabs/kuso/commit/1663bb7d4c272a218eb420777c0be2562a152aa1))
+- Fix: canvas latest-build badge survives the 24h build-CR retention sweep ([18c240d](https://github.com/sislelabs/kuso/commit/18c240db342450ee7691d68e6cffe81284518fa3))
+- Fix(server): addon-event env refresh no longer re-leaks shared secrets ([368d918](https://github.com/sislelabs/kuso/commit/368d918332695a77d27752cbb6d2d0361f6f03b5))
 
 ## [0.18.126] — 2026-07-08
 
 ### ✨ Features
-- Feat(web): show a cron's resolved runtime + add Sync image (#11) ([2964e30](https://github.com/sislelabs/kuso/commit/2964e30c171d4f0c169cb042e8b3ac1a175d7040))
+- Feat(web): show a cron's resolved runtime + add Sync image (#11) ([07140fc](https://github.com/sislelabs/kuso/commit/07140fcdaea5913b7bc1dd89cd9de54533798ad2))
 
 ## [0.18.125] — 2026-07-08
 
 ### ✨ Features
-- Feat(web): TLS flip control on the addon Settings tab ([cf9733a](https://github.com/sislelabs/kuso/commit/cf9733abc71ba89051a1cf9de76117d006e3fba9))
+- Feat(web): TLS flip control on the addon Settings tab ([8f549d5](https://github.com/sislelabs/kuso/commit/8f549d57f8507f8300cbcd8fc69faf2a6c4be1d4))
 
 ### 🐛 Bug Fixes
-- Fix(release): commit CHANGELOG.archive.md rotation with the version bump ([21a2554](https://github.com/sislelabs/kuso/commit/21a255457326092319181738a527e03ce3100525))
+- Fix(release): commit CHANGELOG.archive.md rotation with the version bump ([eeba4fa](https://github.com/sislelabs/kuso/commit/eeba4fa6dd8e7667d66f1bf11a84cd1b8d795509))
 
 ## [0.18.124] — 2026-07-07
 
 ### 🐛 Bug Fixes
-- Fix(server): stop the image sweep bricking envs + stabilize envFromSecrets order ([dbb4060](https://github.com/sislelabs/kuso/commit/dbb4060e0f9489578bc50e7ac4c3168b2ff20263))
+- Fix(server): stop the image sweep bricking envs + stabilize envFromSecrets order ([edd7955](https://github.com/sislelabs/kuso/commit/edd79555bd2dc839e52b0f4efd285046988830cd))
 
 ### 🧹 Chores
-- Chore: changelog archive rotation from v0.18.123 ship ([9ff286c](https://github.com/sislelabs/kuso/commit/9ff286ca6747d19b25a5551ef6e1f51143be2ecc))
+- Chore: changelog archive rotation from v0.18.123 ship ([18c28d8](https://github.com/sislelabs/kuso/commit/18c28d827edbc414926cddcd920c35d5181acd83))
 
 ## [0.18.123] — 2026-07-07
 
 ### ✨ Features
-- Feat: expose addon tls (postgres wire TLS) on the API, CLI, and kuso.yml ([b47a73d](https://github.com/sislelabs/kuso/commit/b47a73d352555aee5e425ebe285c2e16093b8665))
-- Feat(server): ClickHouse data browser (read-only) for the SQL surface (#10) ([0e2e815](https://github.com/sislelabs/kuso/commit/0e2e8154f3550f5ae60866b45006252e85a1ecc2))
-- Feat(server): SQL query runner supports clickhouse addons (#9) ([235e023](https://github.com/sislelabs/kuso/commit/235e0239cdcae4b627722aa3e4394d0e998c2a77))
-- Feat(cli): kuso db connect support for clickhouse addons (#8) ([392f711](https://github.com/sislelabs/kuso/commit/392f711d45d2072009fb5cd8a09e69048648873b))
+- Feat: expose addon tls (postgres wire TLS) on the API, CLI, and kuso.yml ([66b55d5](https://github.com/sislelabs/kuso/commit/66b55d539df050867fb982225bfa543b302c689f))
+- Feat(server): ClickHouse data browser (read-only) for the SQL surface (#10) ([f4d7d57](https://github.com/sislelabs/kuso/commit/f4d7d57482114c638cd1bc95d84357f96c931eb7))
+- Feat(server): SQL query runner supports clickhouse addons (#9) ([472c36f](https://github.com/sislelabs/kuso/commit/472c36f2b29192174cb40c3beebdf224c8c4d9f9))
+- Feat(cli): kuso db connect support for clickhouse addons (#8) ([321ed40](https://github.com/sislelabs/kuso/commit/321ed4027c85c99e1d98961b1fb733f611e990e4))
 
 ### 🐛 Bug Fixes
-- Fix(server): preview DB clones carry spec.tls from the source addon ([1a62df7](https://github.com/sislelabs/kuso/commit/1a62df7f0f196146f16b123863dd038e7e380993))
+- Fix(server): preview DB clones carry spec.tls from the source addon ([2a3a1b0](https://github.com/sislelabs/kuso/commit/2a3a1b05c10fdaf8306b97f4dae93853dc7104c1))
 
 ## [0.18.122] — 2026-07-05
 
 ### Other
-- Merge: CLI web-UI feature parity ([970fe39](https://github.com/sislelabs/kuso/commit/970fe3966431bffc94dd87b94e6e83bc637461bc))
+- Merge: CLI web-UI feature parity ([21e39ba](https://github.com/sislelabs/kuso/commit/21e39bafae701c81ee9ac9c4886be8f966f13650))
 
 ### ✨ Features
-- Feat(cli): add addon placement, sql browser, diagnostics, backup settings, github/user/invite/notif commands ([6b35aee](https://github.com/sislelabs/kuso/commit/6b35aee26fc4fbbe2dce26d1ad3bd1795f92950a))
-- Feat(cli): instance-config pod-size CRUD, runpack list/delete, config reads ([ed0f395](https://github.com/sislelabs/kuso/commit/ed0f39589ddd9c9929ba7cb536beb67a8322cb1a))
-- Feat(cli): kuso role CRUD + wire 'kuso get roles' ([15d7019](https://github.com/sislelabs/kuso/commit/15d70190192326f7a8d95aba7d11a05a3d29705a))
+- Feat(cli): add addon placement, sql browser, diagnostics, backup settings, github/user/invite/notif commands ([4b23bdd](https://github.com/sislelabs/kuso/commit/4b23bddc9711195ac9c25a29ae051621005d1eb0))
+- Feat(cli): instance-config pod-size CRUD, runpack list/delete, config reads ([1d684cd](https://github.com/sislelabs/kuso/commit/1d684cd9e1840810ddb90f4145963ea72ad8f4fd))
+- Feat(cli): kuso role CRUD + wire 'kuso get roles' ([486b465](https://github.com/sislelabs/kuso/commit/486b4657a698bbdded347a0f6c27db47a935e38a))
 
 ### 🐛 Bug Fixes
-- Fix(security): close three access-control gaps + move CI to pre-push ([023aff5](https://github.com/sislelabs/kuso/commit/023aff5427ff59ca43d924bb94c11ba6cd88986f))
-- Fix(registry-gc): set ttlSecondsAfterFinished so finished GC jobs self-reap ([464a5eb](https://github.com/sislelabs/kuso/commit/464a5eb42e6bb08cda69c107f556ace32fd85d03))
+- Fix(security): close three access-control gaps + move CI to pre-push ([2d25566](https://github.com/sislelabs/kuso/commit/2d25566777e8e461df6633c9b4520a05081631c2))
+- Fix(registry-gc): set ttlSecondsAfterFinished so finished GC jobs self-reap ([c48bbc2](https://github.com/sislelabs/kuso/commit/c48bbc211ab3ef2352766b07bff3c9703d301f5b))
 
 ### 📝 Docs
-- Docs: reflect CLI web-UI parity in CLAUDE.md + SKILL.md ([a0169f9](https://github.com/sislelabs/kuso/commit/a0169f916455bccb035ea8b22562f40d073cacef))
-- Docs: spec for CLI web-UI parity ([b35fc60](https://github.com/sislelabs/kuso/commit/b35fc604df26bbe22232ed2a7422f916ed32b5bb))
+- Docs: reflect CLI web-UI parity in CLAUDE.md + SKILL.md ([d088946](https://github.com/sislelabs/kuso/commit/d088946a5965bb9bfbb194c644f94c9ed60d1f4b))
 
 ### 🧹 Chores
-- Chore: archive changelog for v0.18.121 ([5fde907](https://github.com/sislelabs/kuso/commit/5fde9075e3860dd31f493a29a993d33334a6f7f5))
+- Chore: archive changelog for v0.18.121 ([8ea5e5d](https://github.com/sislelabs/kuso/commit/8ea5e5d5a5c4810490f44bbb42b9c6679f8b8f5c))
 
 ## [0.18.121] — 2026-07-04
 
 ### 🐛 Bug Fixes
-- Fix(web): render release-failed builds as RELEASE FAILED, not UNKNOWN ([8131804](https://github.com/sislelabs/kuso/commit/813180452776609292789cb14ac5c218af6008d8))
+- Fix(web): render release-failed builds as RELEASE FAILED, not UNKNOWN ([eedee62](https://github.com/sislelabs/kuso/commit/eedee6291e7acda63a213993df3f4930390ee7be))
 
 ### 🧹 Chores
-- Chore: archive changelog for v0.18.120 ([079b34c](https://github.com/sislelabs/kuso/commit/079b34c20613950ee0f9990f47a0c8b776e2c456))
+- Chore: archive changelog for v0.18.120 ([f04085f](https://github.com/sislelabs/kuso/commit/f04085f3c499698e2f051455569cea08efba37fb))
 
 ## [0.18.120] — 2026-07-04
 
 ### ✨ Features
-- Feat(github): build persistent envs on push to their tracked branch ([417ff69](https://github.com/sislelabs/kuso/commit/417ff69b1cb67d52fa46fb0650d777a73c2253f0))
+- Feat(github): build persistent envs on push to their tracked branch ([886904b](https://github.com/sislelabs/kuso/commit/886904b583d1d00253c8945dc4b46a101f79ff23))
 
 ### 🧹 Chores
-- Chore: archive changelog for v0.18.119 ([8a65aa2](https://github.com/sislelabs/kuso/commit/8a65aa27fd4067d33e3a970c1cc4892912cd787a))
+- Chore: archive changelog for v0.18.119 ([4014170](https://github.com/sislelabs/kuso/commit/4014170c1a29d44bab4b0d76ca2ecf57ea1fb02e))
 
 ## [0.18.119] — 2026-07-04
 
 ### ✨ Features
-- Feat(addons): direct on-demand backup download ([9c48d7d](https://github.com/sislelabs/kuso/commit/9c48d7d491a8aa886a9de9da44a30bbab02483d7))
+- Feat(addons): direct on-demand backup download ([e354168](https://github.com/sislelabs/kuso/commit/e3541686ec97a419fd530a36d44a785648e74646))
 
 ## [0.18.118] — 2026-07-03
 
 ### Other
-- Revert "fix(rbac): bundle managed-ns ClusterRole into crds.yaml so upgrades self-heal it" ([7578cdf](https://github.com/sislelabs/kuso/commit/7578cdfda11165fadf4aaddae47f87d11e1a5a4e))
+- Revert "fix(rbac): bundle managed-ns ClusterRole into crds.yaml so upgrades self-heal it" ([da5e60e](https://github.com/sislelabs/kuso/commit/da5e60e768ef47666ec60b687409acb6c8e184e1))
 
 ### 🐛 Bug Fixes
-- Fix(db): actionable error when pods/portforward RBAC is stale ([ed20945](https://github.com/sislelabs/kuso/commit/ed20945d9a89b42ea2d19272564ec84f430e9a9d))
+- Fix(db): actionable error when pods/portforward RBAC is stale ([9ab7c97](https://github.com/sislelabs/kuso/commit/9ab7c9700d5d9877d4f5c4c5f223035855ee60b4))
 
 ## [0.18.117] — 2026-07-03
 
 ### Other
-- Revert "fix(rbac): self-heal managed-ns ClusterRole on boot (pods/portforward drift)" ([da0e999](https://github.com/sislelabs/kuso/commit/da0e999757757f0e579ccbb55664a7349b55bb4e))
+- Revert "fix(rbac): self-heal managed-ns ClusterRole on boot (pods/portforward drift)" ([24fdd73](https://github.com/sislelabs/kuso/commit/24fdd73ebb4aafb3cb4dbdd9ae80c9eebe02e849))
 
 ### 🐛 Bug Fixes
-- Fix(rbac): bundle managed-ns ClusterRole into crds.yaml so upgrades self-heal it ([6d85611](https://github.com/sislelabs/kuso/commit/6d85611202f8b7f19b51e32253d4d63b9a1fd806))
+- Fix(rbac): bundle managed-ns ClusterRole into crds.yaml so upgrades self-heal it ([482003b](https://github.com/sislelabs/kuso/commit/482003bb18ba5c4e195d35e119d71441c69aa318))
 
 ### 🧪 Tests
-- Test(crd): refresh kusoruns golden for valueFrom (revert collateral) ([ea8d066](https://github.com/sislelabs/kuso/commit/ea8d0669fa35389761fa5401cea6564377c7fdc1))
+- Test(crd): refresh kusoruns golden for valueFrom (revert collateral) ([9e3c051](https://github.com/sislelabs/kuso/commit/9e3c0512933a4fda3220f6d748ffaefe58c6c92e))
 
 ## [0.18.116] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(rbac): self-heal managed-ns ClusterRole on boot (pods/portforward drift) ([f024f58](https://github.com/sislelabs/kuso/commit/f024f58a037dfb70774d31a8f5a255a53bd74f01))
-- Fix(run): carry ${{ }} env aliases into run pods (DATABASE_URI drop) ([3aea00b](https://github.com/sislelabs/kuso/commit/3aea00baa32d3850edf6fd47a6a01a751532a3ea))
+- Fix(rbac): self-heal managed-ns ClusterRole on boot (pods/portforward drift) ([51e5537](https://github.com/sislelabs/kuso/commit/51e553784c66859edef1d220947f253c4ff9068c))
+- Fix(run): carry ${{ }} env aliases into run pods (DATABASE_URI drop) ([e3864c9](https://github.com/sislelabs/kuso/commit/e3864c96acb88f5828b3a5b62dcae9d0df446e28))
 
 ### 📝 Docs
-- Docs(skill): update kuso skill to v0.18.115 + correct secret-set guidance ([82fb981](https://github.com/sislelabs/kuso/commit/82fb98150f69f10e5783906fad21a7422f51f69c))
+- Docs(skill): update kuso skill to v0.18.115 + correct secret-set guidance ([ea37747](https://github.com/sislelabs/kuso/commit/ea377476a52783d580592d8e67bc7994b0011598))
 
 ## [0.18.115] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): unify icon glyphs — consistent stroke weight, centering, rounded joins ([2cd676a](https://github.com/sislelabs/kuso/commit/2cd676a559991405152b62a54bbf6e4c518901c0))
+- Fix(marketplace): unify icon glyphs — consistent stroke weight, centering, rounded joins ([471d0d1](https://github.com/sislelabs/kuso/commit/471d0d10d1f3bb5bc5bb664f6d58cb510e13675e))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([6262481](https://github.com/sislelabs/kuso/commit/6262481d65c52d970125ea24bd4382c37c23bd63))
+- Docs(changelog): promote older entries into the archive ([c3d6708](https://github.com/sislelabs/kuso/commit/c3d6708d4ec532fd42c07a0455140254f4cf1ed3))
 
 ## [0.18.114] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): stop caching stale icons (no-cache + cache-bust query) ([f7c5e78](https://github.com/sislelabs/kuso/commit/f7c5e782618df62de2d384d414e6dc76f793b5ad))
+- Fix(marketplace): stop caching stale icons (no-cache + cache-bust query) ([26e673d](https://github.com/sislelabs/kuso/commit/26e673d487a2d8fc38bc91725e9ca47a36e62651))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([bb04cec](https://github.com/sislelabs/kuso/commit/bb04cecb61efdac1bd6af91217c97a4b6f6354cb))
+- Docs(changelog): promote older entries into the archive ([c2b758b](https://github.com/sislelabs/kuso/commit/c2b758bf04cf18e29b0b4dd0d99b2d2ee4f0db2b))
 
 ## [0.18.113] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): public icon route, real theme tokens, move entry to create-project flow ([fac3a42](https://github.com/sislelabs/kuso/commit/fac3a422a72b3555a8d790b5b7d8faa46e8095af))
+- Fix(marketplace): public icon route, real theme tokens, move entry to create-project flow ([45e1a57](https://github.com/sislelabs/kuso/commit/45e1a5796e5a41b2016647bba0cf11ab36afbebf))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([add9e1d](https://github.com/sislelabs/kuso/commit/add9e1dbfc54aabc07780e53c2e1ecf2656d1003))
+- Docs(changelog): promote older entries into the archive ([d3f27c4](https://github.com/sislelabs/kuso/commit/d3f27c466a8291cb2b53ce8bea3c188790441854))
 
 ## [0.18.112] — 2026-07-03
 
 ### ✨ Features
-- Feat(server): run the imagerelease watcher under the singleton leader gate ([02ea475](https://github.com/sislelabs/kuso/commit/02ea4759dd6b686319502c3a2bfa9cc3424014ae))
-- Feat(marketplace): real brand-colored app icons instead of placeholder squares ([b666c98](https://github.com/sislelabs/kuso/commit/b666c988a4a409e287535a3181f3e891941e10ed))
-- Feat(imagerelease): watcher runs release hook + promotes image for runtime=image ([115990f](https://github.com/sislelabs/kuso/commit/115990fa64148449844fb414a1f0f989f32a5059))
-- Feat(service): withhold runtime=image image into pendingImage when a release hook exists ([38a53a0](https://github.com/sislelabs/kuso/commit/38a53a0e1dd9d93365b30dd0516f4e2f36577224))
-- Feat(env): pendingImage field for withheld runtime=image release gating ([8bf626b](https://github.com/sislelabs/kuso/commit/8bf626b4e65343d58eecabf2df5853ea952d847b))
+- Feat(server): run the imagerelease watcher under the singleton leader gate ([75fe358](https://github.com/sislelabs/kuso/commit/75fe3586f1a1c8bb3d78b58fa69340e27b07aad0))
+- Feat(marketplace): real brand-colored app icons instead of placeholder squares ([e27fe8d](https://github.com/sislelabs/kuso/commit/e27fe8d3c54204401c353c7a740e2886dd638a47))
+- Feat(imagerelease): watcher runs release hook + promotes image for runtime=image ([79f3fbd](https://github.com/sislelabs/kuso/commit/79f3fbd3859e44c8c7aa79629361ced5e625f58d))
+- Feat(service): withhold runtime=image image into pendingImage when a release hook exists ([b647261](https://github.com/sislelabs/kuso/commit/b64726168f3e7e47dd17625ca36d5ad85f8c39d1))
+- Feat(env): pendingImage field for withheld runtime=image release gating ([4a53d73](https://github.com/sislelabs/kuso/commit/4a53d73d3989c195b0c99528f614a1d60cbbdd01))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([138fd71](https://github.com/sislelabs/kuso/commit/138fd7130b93a9bce677ead256bc2c3214d995e0))
-- Docs(plans): image-path release trigger implementation plan ([c4c3191](https://github.com/sislelabs/kuso/commit/c4c31916436a90f9c6ad0228bbb3511c12664282))
-- Docs(specs): image-path release trigger design ([f27fd81](https://github.com/sislelabs/kuso/commit/f27fd813acef9181945bb6163a81dde4c4c8056f))
+- Docs(changelog): promote older entries into the archive ([aeb2378](https://github.com/sislelabs/kuso/commit/aeb237812a24f6d58df2a1621e0d25a2ca42f853))
+- Docs(specs): image-path release trigger design ([33da981](https://github.com/sislelabs/kuso/commit/33da981622f4d81bb4188c13b1be318bb37d80e0))
 
 ### 🧪 Tests
-- Test(kube): refresh CRD golden for pendingImage (+ pre-existing env-spec drift) ([c9011d0](https://github.com/sislelabs/kuso/commit/c9011d0651f3ba9d0822e25f8e073901187fd23a))
+- Test(kube): refresh CRD golden for pendingImage (+ pre-existing env-spec drift) ([40464cc](https://github.com/sislelabs/kuso/commit/40464cca9c7f446a3297d051f29bf9bf9a4af97c))
 
 ## [0.18.111] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(service): copy Release hook onto first production env in AddService ([6c46e62](https://github.com/sislelabs/kuso/commit/6c46e627a123ba7927e07c2f9ddae3c3a8ed40d3))
+- Fix(service): copy Release hook onto first production env in AddService ([b700dec](https://github.com/sislelabs/kuso/commit/b700dec95f9f54fd07cce4d6ff03e4a79ea0048f))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([4e9e482](https://github.com/sislelabs/kuso/commit/4e9e482b2c9f7007177199493fb860ab4f0294f8))
+- Docs(changelog): promote older entries into the archive ([6e4c921](https://github.com/sislelabs/kuso/commit/6e4c921daff0e10d1b7d72de660968655c9f9c60))
 
 ## [0.18.110] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): plausible needs a DB migration release hook ([5a822d3](https://github.com/sislelabs/kuso/commit/5a822d36389c50738b75ca66eaeb0a5aa5c4a5b5))
+- Fix(marketplace): plausible needs a DB migration release hook ([8005b2b](https://github.com/sislelabs/kuso/commit/8005b2b7156735fb0cfd22e3b17b2d40e3e2e701))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([82beec5](https://github.com/sislelabs/kuso/commit/82beec5be7928895b26d40609c66c83eb721f733))
+- Docs(changelog): promote older entries into the archive ([9b6cd50](https://github.com/sislelabs/kuso/commit/9b6cd5051ad5cc448dd6eb69b5f939e70ad9f092))
 
 ## [0.18.109] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(addons): keep conn Secret on delete so re-add over a surviving PVC keeps the matching password ([974fca3](https://github.com/sislelabs/kuso/commit/974fca30ca2c4ba148eeb72a72357b972113fc05))
+- Fix(addons): keep conn Secret on delete so re-add over a surviving PVC keeps the matching password ([f76b95f](https://github.com/sislelabs/kuso/commit/f76b95fb5028c33e3f225a8060d8acb76117bbb6))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([357cfaa](https://github.com/sislelabs/kuso/commit/357cfaaea41c340b440d7cf9d32bcdea44a53438))
+- Docs(changelog): promote older entries into the archive ([3f6e744](https://github.com/sislelabs/kuso/commit/3f6e744959fe54820d056f82e7dcc4508e5adf2b))
 
 ### 🧪 Tests
-- Test(addons): assert conn Secret carries resource-policy=keep ([dd398e6](https://github.com/sislelabs/kuso/commit/dd398e6bc779065aebddf05d8425091ea7876319))
+- Test(addons): assert conn Secret carries resource-policy=keep ([1ca0d7f](https://github.com/sislelabs/kuso/commit/1ca0d7f26d318a95cbad87f5d3c3089199c1ad51))
 
 ## [0.18.108] — 2026-07-03
 
 ### ✨ Features
-- Feat(web): release-hook settings section + fix service-settings horizontal scroll ([e6ed287](https://github.com/sislelabs/kuso/commit/e6ed287d6cb9e9732bbd4e05cdb267d1c657db57))
+- Feat(web): release-hook settings section + fix service-settings horizontal scroll ([8a9d01e](https://github.com/sislelabs/kuso/commit/8a9d01e42dad87b3673be5b0a7df2db62f733ced))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([69fc675](https://github.com/sislelabs/kuso/commit/69fc6754d1dc5654febd85350cfd570a91735157))
+- Docs(changelog): promote older entries into the archive ([48e6996](https://github.com/sislelabs/kuso/commit/48e6996868a85416b1a7b3353bac454246e0be68))
 
 ## [0.18.107] — 2026-07-03
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): live-smoke template fixes + hex64 generator ([985f6a4](https://github.com/sislelabs/kuso/commit/985f6a46518b79cbe8ef9fd6678fcfc5b23aac8c))
+- Fix(marketplace): live-smoke template fixes + hex64 generator ([9513f32](https://github.com/sislelabs/kuso/commit/9513f32fc1e3b7b1b72092acad36d5fe6448c52e))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([0ce819b](https://github.com/sislelabs/kuso/commit/0ce819b81b768b6fea387398f70d0e4b6355de8f))
+- Docs(changelog): promote older entries into the archive ([8bb0768](https://github.com/sislelabs/kuso/commit/8bb0768953504a396a321f2f78a3ee7ed5774fa8))
 
 ## [0.18.106] — 2026-07-03
 
 ### ✨ Features
-- Feat(web): surface per-service securityContext in settings ([08c0d37](https://github.com/sislelabs/kuso/commit/08c0d37521504d89e19fa61b3a9b30bab86885e4))
-- Feat(spec): securityContext in kuso.yaml + apply wiring + uptime-kuma caps ([4662c9a](https://github.com/sislelabs/kuso/commit/4662c9a86f1bc8fabcb6e8cbe1d2198db4caa114))
-- Feat(crd): securityContext schema on kusoservice + kusoenvironment ([487bbba](https://github.com/sislelabs/kuso/commit/487bbba2c727833983676d32a7a1bb3c0faedf09))
-- Feat(chart): render opt-in container securityContext (caps.add + allowPrivilegeEscalation) ([4bb3482](https://github.com/sislelabs/kuso/commit/4bb3482ed9a553da2e18fd12021031a27d728d82))
-- Feat(service): propagate SecurityContext service→env ([c734974](https://github.com/sislelabs/kuso/commit/c7349746b04e591110f472bf862f38befa598824))
-- Feat(service): KusoSecurityContext type on service + env spec ([096ab42](https://github.com/sislelabs/kuso/commit/096ab42ecdfc5a0c405c0de03004fcb24dde227a))
+- Feat(web): surface per-service securityContext in settings ([f8d0290](https://github.com/sislelabs/kuso/commit/f8d02905b1893e8dc6bb5bd59e5d07e9eddd81ad))
+- Feat(spec): securityContext in kuso.yaml + apply wiring + uptime-kuma caps ([9ecf3c4](https://github.com/sislelabs/kuso/commit/9ecf3c4d0269dedb02e5ee4fb7c424d0b8da99a0))
+- Feat(crd): securityContext schema on kusoservice + kusoenvironment ([bd2b482](https://github.com/sislelabs/kuso/commit/bd2b4822e2f39e9c0f09a0acdce4c6fd2e841cd0))
+- Feat(chart): render opt-in container securityContext (caps.add + allowPrivilegeEscalation) ([2961ad6](https://github.com/sislelabs/kuso/commit/2961ad6afa22a6561fc14e66efea8dc48c59ae0e))
+- Feat(service): propagate SecurityContext service→env ([1400965](https://github.com/sislelabs/kuso/commit/1400965306138e31720248c8186b99d3f76ac029))
+- Feat(service): KusoSecurityContext type on service + env spec ([c4b0989](https://github.com/sislelabs/kuso/commit/c4b0989391c528d7a6c95d64580f2dfc8b5275e2))
 
 ### 🐛 Bug Fixes
-- Fix(service): fire propagation on securityContext-only patch + drift indicator ([aec4edc](https://github.com/sislelabs/kuso/commit/aec4edc899c1de4a46d1bacf3ec34aeb04909383))
-- Fix(cli): fetch-then-merge securityContext so a partial edit doesn't clobber the other field ([12d6252](https://github.com/sislelabs/kuso/commit/12d6252f73226ae3eea80fe490527175b75d024e))
-- Fix(service): copy SecurityContext (and Resources) onto first production env in AddService ([53e4879](https://github.com/sislelabs/kuso/commit/53e48794d360fff36d1e5d2287429aa43d770fba))
+- Fix(service): fire propagation on securityContext-only patch + drift indicator ([4f11bb4](https://github.com/sislelabs/kuso/commit/4f11bb420527188cabb3128fa4d9ebc647eaaaf6))
+- Fix(cli): fetch-then-merge securityContext so a partial edit doesn't clobber the other field ([709b64b](https://github.com/sislelabs/kuso/commit/709b64bb4744fd12f580243d3a2783ded39ef6fc))
+- Fix(service): copy SecurityContext (and Resources) onto first production env in AddService ([6a4fbe4](https://github.com/sislelabs/kuso/commit/6a4fbe4fbb7dca238520cf4c8e126721985a428a))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([ad86f76](https://github.com/sislelabs/kuso/commit/ad86f7680f661ebed717d86dca84cda4047949ff))
-- Docs(plans): per-service securityContext implementation plan ([ee0982c](https://github.com/sislelabs/kuso/commit/ee0982ce93f1291415ee26208673702abaab153e))
-- Docs(smoke): record marketplace setpriv/caps crash found on first live smoke ([d2a1088](https://github.com/sislelabs/kuso/commit/d2a1088123afc5c8b4fb834294da5a43c6d4e086))
+- Docs(changelog): promote older entries into the archive ([dbd9be5](https://github.com/sislelabs/kuso/commit/dbd9be56701a562e6c4d0b6ef40eb5ff683fabfd))
+- Docs(smoke): record marketplace setpriv/caps crash found on first live smoke ([f9c7b15](https://github.com/sislelabs/kuso/commit/f9c7b155bc7fe4ea346e2b31d94df64dd98cd254))
 
 ## [0.18.105] — 2026-07-02
 
 ### ✨ Features
-- Feat(web): marketplace catalog page + deploy dialog + nav link ([e371095](https://github.com/sislelabs/kuso/commit/e37109555d6a6f7c47426520291f921c87325c19))
-- Feat(web): marketplace feature client + hooks ([881a630](https://github.com/sislelabs/kuso/commit/881a63065d8e57178414843df6d8cc79653f13ca))
-- Feat(cli): kuso marketplace list/info/deploy ([a0f9c3f](https://github.com/sislelabs/kuso/commit/a0f9c3f0811e642e3679da72ec480b4bb1b91aa3))
-- Feat(marketplace): v1 catalog — umami, n8n, vaultwarden, gitea, metabase, plausible, listmonk ([663d121](https://github.com/sislelabs/kuso/commit/663d1218ba44e2f3eab6b8a8d8094529951608a0))
-- Feat(marketplace): HTTP handler (list/get/icon/render) + mount ([ceed620](https://github.com/sislelabs/kuso/commit/ceed6202c6f0a0523693a79f8d2072ac0368b67a))
-- Feat(marketplace): embedded catalog + first template (uptime-kuma) ([dab6bb5](https://github.com/sislelabs/kuso/commit/dab6bb552b8bee07456d8c2aeb0d6a3508a44cb2))
-- Feat(marketplace): render engine — post-parse prompt substitution ([8671778](https://github.com/sislelabs/kuso/commit/8671778e1b0411b968bb6426d3b56e39f3a1a2fd))
-- Feat(marketplace): manifest types + strict validation ([60a51ae](https://github.com/sislelabs/kuso/commit/60a51ae15857fa4526ad28f065a1b6393673e46c))
+- Feat(web): marketplace catalog page + deploy dialog + nav link ([862bc61](https://github.com/sislelabs/kuso/commit/862bc61512f07134a271ea147744bc8eafcca562))
+- Feat(web): marketplace feature client + hooks ([6404a1f](https://github.com/sislelabs/kuso/commit/6404a1fe479f21b402a1b62fd959312937b2ef54))
+- Feat(cli): kuso marketplace list/info/deploy ([4a7d350](https://github.com/sislelabs/kuso/commit/4a7d35037cb3f889e031bc07f9787e3250bfb78a))
+- Feat(marketplace): v1 catalog — umami, n8n, vaultwarden, gitea, metabase, plausible, listmonk ([cb2ab6d](https://github.com/sislelabs/kuso/commit/cb2ab6d8b4e6d0429fd5a2e974d364ff49d9c4ae))
+- Feat(marketplace): HTTP handler (list/get/icon/render) + mount ([8bbf272](https://github.com/sislelabs/kuso/commit/8bbf272f676c278fce5dab6a4195b2efea83cfde))
+- Feat(marketplace): embedded catalog + first template (uptime-kuma) ([f1df96e](https://github.com/sislelabs/kuso/commit/f1df96eaf59959f2fa7fb8df7b308d8e9a78acea))
+- Feat(marketplace): render engine — post-parse prompt substitution ([ec3df1f](https://github.com/sislelabs/kuso/commit/ec3df1fc97b5242a79c860480b2af2ad47401993))
+- Feat(marketplace): manifest types + strict validation ([ccd6ae2](https://github.com/sislelabs/kuso/commit/ccd6ae20132ae2da4e6896c5bccb4600d03f7a5f))
 
 ### 🐛 Bug Fixes
-- Fix(marketplace): gitea whole-string DB host ref + guardrail rejects composite refs ([587835a](https://github.com/sislelabs/kuso/commit/587835afd41074aff819f429d8d26d3fa1d5c63e))
-- Fix(web): surface apply errors + invalidate stale preview in deploy dialog ([073c831](https://github.com/sislelabs/kuso/commit/073c8314ce657d666ffa42ae31f10c6acdf655fa))
-- Fix(marketplace): add json tags to Manifest/Prompt so wire keys are lowercase ([ff52c4a](https://github.com/sislelabs/kuso/commit/ff52c4a6bcc8546cb66b8be56e863b5498e1bb3b))
-- Fix(marketplace): guard nil Entry in icon handler + cover Get/Icon ([0c60965](https://github.com/sislelabs/kuso/commit/0c609657a5336330a31c6a2e49df05461c1f51d1))
+- Fix(marketplace): gitea whole-string DB host ref + guardrail rejects composite refs ([f8b852e](https://github.com/sislelabs/kuso/commit/f8b852e297fa10f55bf868bfd35a74752c1ec002))
+- Fix(web): surface apply errors + invalidate stale preview in deploy dialog ([c4015c4](https://github.com/sislelabs/kuso/commit/c4015c4640b358009f7aae3cc859bfe4a994a003))
+- Fix(marketplace): add json tags to Manifest/Prompt so wire keys are lowercase ([1e92ecb](https://github.com/sislelabs/kuso/commit/1e92ecbd55ca996f81015cc8567ce035059c169d))
+- Fix(marketplace): guard nil Entry in icon handler + cover Get/Icon ([a2d7f95](https://github.com/sislelabs/kuso/commit/a2d7f9543eb4a8bbc84676896255e8b3cae02fdb))
 
 ### 📝 Docs
-- Docs(changelog): promote older entries into the archive ([50b7cd3](https://github.com/sislelabs/kuso/commit/50b7cd35519e7484c4d6c8f16a20afed4922a6c4))
-- Docs(plans): correct import paths in marketplace plan (kuso/server, not github.com) ([70788f8](https://github.com/sislelabs/kuso/commit/70788f8afe5e1a5ab1c337ca162753de98f6d59a))
-- Docs(smoke): marketplace one-click deploy smoke steps ([35da144](https://github.com/sislelabs/kuso/commit/35da14453112332f925fd2e50da6bedfc006158d))
-- Docs(plans): one-click app marketplace implementation plan ([642aec9](https://github.com/sislelabs/kuso/commit/642aec91e024036de6ca92e9fa837fb70080893e))
-- Docs(specs): marketplace — why not addon kinds; unified catalog surface ([3222f5b](https://github.com/sislelabs/kuso/commit/3222f5bb278081d8812830855f95ee7dc621b6ef))
-- Docs(specs): one-click app marketplace design ([3c063e0](https://github.com/sislelabs/kuso/commit/3c063e0558eb8c5b37d0d13a8707fc07d1ccc9d8))
+- Docs(changelog): promote older entries into the archive ([5bdc708](https://github.com/sislelabs/kuso/commit/5bdc7089bd060f2ca244d0c94ece5cabbd44bd92))
+- Docs(smoke): marketplace one-click deploy smoke steps ([7d5628d](https://github.com/sislelabs/kuso/commit/7d5628db03d9541970b570701dd9005f29c6b4aa))
+- Docs(specs): marketplace — why not addon kinds; unified catalog surface ([1f019f7](https://github.com/sislelabs/kuso/commit/1f019f7514ae3b05fa9341cd94d58cce48565f92))
+- Docs(specs): one-click app marketplace design ([f4cb979](https://github.com/sislelabs/kuso/commit/f4cb97941fbf1c37ecf6af4c6be869facb708322))
 
 ## [0.18.104] — 2026-07-02
 
 ### 🐛 Bug Fixes
-- Fix(pkgupdates): keep sweeping stranded pods through a settle window ([b9168f3](https://github.com/sislelabs/kuso/commit/b9168f3e2efa9c659db960738223110b4bde6c50))
+- Fix(pkgupdates): keep sweeping stranded pods through a settle window ([7a1a83a](https://github.com/sislelabs/kuso/commit/7a1a83a95312466e0123d42ed514896b6abd24a5))
 
 ## [0.18.103] — 2026-07-02
 
 ### 🐛 Bug Fixes
-- Fix(pkgupdates): finalize reboots promptly + reschedule stranded pods ([843b42c](https://github.com/sislelabs/kuso/commit/843b42c29379b3ba567185831f50e64cb66d24c4))
+- Fix(pkgupdates): finalize reboots promptly + reschedule stranded pods ([0753c2d](https://github.com/sislelabs/kuso/commit/0753c2d6c80bb796d500bca78c687419ed3bd838))
 
 ## [0.18.102] — 2026-07-02
 
 ### ✨ Features
-- Feat(cli): accept bare node-label keys (valueless capability flags) ([2784da8](https://github.com/sislelabs/kuso/commit/2784da882114a57377d27afc2545697dbcabe1e5))
+- Feat(cli): accept bare node-label keys (valueless capability flags) ([c911023](https://github.com/sislelabs/kuso/commit/c911023df74d27daf2ca66dc9ceb19bb9d966785))
 
 ## [0.18.101] — 2026-07-02
 
 ### ✨ Features
-- Feat(placement): support valueless node labels as capability flags ([7797da6](https://github.com/sislelabs/kuso/commit/7797da615142c1550b5b3c403a0a68e8b88436d2))
+- Feat(placement): support valueless node labels as capability flags ([7166a0b](https://github.com/sislelabs/kuso/commit/7166a0baacc27a634d4ad86a094daccf84660bdb))
 
 ## [0.18.100] — 2026-07-02
 
 ### 🐛 Bug Fixes
-- Fix: bound addon memory, log growth, and activator wake budget ([b59f86f](https://github.com/sislelabs/kuso/commit/b59f86f4918e3ae5236f8e209ae3d862284333e6))
+- Fix: bound addon memory, log growth, and activator wake budget ([8af0b16](https://github.com/sislelabs/kuso/commit/8af0b162fc142f865362259862e0b59af01a9c37))
 
 ## [0.18.99] — 2026-07-02
 
 ### 🐛 Bug Fixes
-- Fix(security): harden fork previews, token revocation, build promotion, and RMW writes ([7643d36](https://github.com/sislelabs/kuso/commit/7643d36c3dc8544666ae509e58ff20e925156bc3))
+- Fix(security): harden fork previews, token revocation, build promotion, and RMW writes ([a488352](https://github.com/sislelabs/kuso/commit/a488352c72c55fc2e5031d1feeda2f357ead79d8))
 
 ## [0.18.98] — 2026-07-01
 
 ### ✨ Features
-- Feat(web): best-in-class mobile incident experience ([28d061b](https://github.com/sislelabs/kuso/commit/28d061b172440b0c69baad0d70675cfba72eadd6))
+- Feat(web): best-in-class mobile incident experience ([9c96ee3](https://github.com/sislelabs/kuso/commit/9c96ee3b6a4317b6514a03383b4c55538d52f73a))
 
 ## [0.18.97] — 2026-07-01
 
 ### 🐛 Bug Fixes
-- Fix(env): don't leak plaintext env values from UnsetEnvScopedVar ([971a229](https://github.com/sislelabs/kuso/commit/971a229c1ae5285dc905b6ede341e78255594611))
+- Fix(env): don't leak plaintext env values from UnsetEnvScopedVar ([e67bba7](https://github.com/sislelabs/kuso/commit/e67bba7be15f28b172d18f08aa79e683064ae0ad))
 
 ## [0.18.96] — 2026-07-01
 
 ### ✨ Features
-- Feat(web): right-click context menu on project cards ([1a536b7](https://github.com/sislelabs/kuso/commit/1a536b746cf13e620c17aa8cfbf49f2946e7f17b))
+- Feat(web): right-click context menu on project cards ([afceb20](https://github.com/sislelabs/kuso/commit/afceb2079b0080a298ee4a0d7cf96511bf0fbc3a))
 
 ## [0.18.95] — 2026-07-01
 
 ### Other
-- Merge: README refresh + 12 high-severity review fixes ([b2eca5b](https://github.com/sislelabs/kuso/commit/b2eca5bbfd22944c0efd8c8f126f818bddf3f009))
+- Merge: README refresh + 12 high-severity review fixes ([d0a2f9e](https://github.com/sislelabs/kuso/commit/d0a2f9ea2596dcec09134c4080e1e7b88190736f))
 
 ### 🐛 Bug Fixes
-- Fix: medium + low findings from full-system review (33 fixes) ([dfb3b15](https://github.com/sislelabs/kuso/commit/dfb3b15ecd6b749ebdea167cc52e8266be77fb2d))
-- Fix: 12 high-severity findings from full-system review ([38cf128](https://github.com/sislelabs/kuso/commit/38cf12805e6037d0edcf322f17a4b5c6be8abe0c))
+- Fix: medium + low findings from full-system review (33 fixes) ([a5f8bac](https://github.com/sislelabs/kuso/commit/a5f8bac058fd16f6a708f6bd3e808468de8be784))
+- Fix: 12 high-severity findings from full-system review ([daac9ba](https://github.com/sislelabs/kuso/commit/daac9ba2ee46d8b0eed497c064c8372897bfade6))
 
 ### 📝 Docs
-- Docs(readme): stop/start, one-click GitHub App, health/remediation, activator ([da74de3](https://github.com/sislelabs/kuso/commit/da74de3ec6a1398d4d29dd35bda93162f3b89cc7))
+- Docs(readme): stop/start, one-click GitHub App, health/remediation, activator ([bbe33b6](https://github.com/sislelabs/kuso/commit/bbe33b6b0e68effe66291fe7b6e61a75270045a7))
 
 ## [0.18.94] — 2026-07-01
 
 ### 🔨 Refactors
-- Refactor(activator): restrained, editorial 404 (drop the maximalist version) ([b988f68](https://github.com/sislelabs/kuso/commit/b988f687cfa61b437503ce780cdbc82f9295406a))
+- Refactor(activator): restrained, editorial 404 (drop the maximalist version) ([b122cbb](https://github.com/sislelabs/kuso/commit/b122cbb2452fb2d977bf3bfe0b36fbd36dbf5689))
 
 ## [0.18.93] — 2026-07-01
 
 ### ✨ Features
-- Feat(activator): creative "4∅4" not-found page ([050d66d](https://github.com/sislelabs/kuso/commit/050d66d7339ef6b1ad40ff4bfa31cd7c7bee3dd1))
+- Feat(activator): creative "4∅4" not-found page ([a989308](https://github.com/sislelabs/kuso/commit/a9893081778c08e78b17a36476046762a996e7c0))
 
 ## [0.18.92] — 2026-07-01
 
 ### ✨ Features
-- Feat(activator): branded "no service here" 404 for unmatched domains ([66ebd5e](https://github.com/sislelabs/kuso/commit/66ebd5e814e3eccb1764d0cb2a6730a58695fa8f))
+- Feat(activator): branded "no service here" 404 for unmatched domains ([e1eef4e](https://github.com/sislelabs/kuso/commit/e1eef4e2951b877639a52fc7c1e58deb782d8984))
 
 ### 🐛 Bug Fixes
-- Fix(release): roll kuso-activator in lockstep with kuso-server ([d52157a](https://github.com/sislelabs/kuso/commit/d52157a28bc92518f1aeee1b58a77f5ed5a0b8ed))
+- Fix(release): roll kuso-activator in lockstep with kuso-server ([be2f939](https://github.com/sislelabs/kuso/commit/be2f939e10464597aec16f1486e37cba6db229a8))
 
 ## [0.18.91] — 2026-07-01
 
 ### ✨ Features
-- Feat(stop): branded stopped page, project card stopped state, stop-whole-project ([ff69409](https://github.com/sislelabs/kuso/commit/ff6940998255edb8c554873d91d2842f355293fb))
-- Feat(onboarding): one-click GitHub App creation + install summary + doctor webhook check ([b21cfb7](https://github.com/sislelabs/kuso/commit/b21cfb7ffe5381c7060f17e8d7534dee6a28543c))
+- Feat(stop): branded stopped page, project card stopped state, stop-whole-project ([c1dad8f](https://github.com/sislelabs/kuso/commit/c1dad8f070061f21ca4497d8c900d10743364999))
+- Feat(onboarding): one-click GitHub App creation + install summary + doctor webhook check ([b5019cb](https://github.com/sislelabs/kuso/commit/b5019cb54aa9a0829b562a8d3d436174eb97812e))
 
 ## [0.18.90] — 2026-07-01
 
 ### ✨ Features
-- Feat(cli,web): service stop/start surfaces ([de81e7c](https://github.com/sislelabs/kuso/commit/de81e7c8b47a5cbfa035525d0217ab890de4299c))
-- Feat(service): hard stop/start — pin to 0 replicas, no wake-on-traffic ([42c5153](https://github.com/sislelabs/kuso/commit/42c51533274731a9d4c089f6e255fe2753a97540))
+- Feat(cli,web): service stop/start surfaces ([2dc57f4](https://github.com/sislelabs/kuso/commit/2dc57f47d8b4bbe23882170fd420fed18a1dffd4))
+- Feat(service): hard stop/start — pin to 0 replicas, no wake-on-traffic ([3e0bfad](https://github.com/sislelabs/kuso/commit/3e0bfad1865ab1eccc9007db3ce59f4f7c10bf39))
 
 ## [0.18.89] — 2026-06-28
 
 ### 🐛 Bug Fixes
-- Fix(sql-browser): tables with enum columns wrongly shown read-only (no PK) ([6b0b006](https://github.com/sislelabs/kuso/commit/6b0b0069a662e5b7be2cf483215e82e3c63570f8))
+- Fix(sql-browser): tables with enum columns wrongly shown read-only (no PK) ([1327228](https://github.com/sislelabs/kuso/commit/1327228ddf3ffb59f4f7982d9289821cd758a524))
 
 ## [0.18.88] — 2026-06-27
 
 ### 🐛 Bug Fixes
-- Fix(web): clarify env-branch vs default-branch + drop no-op rollback chip ([0fbca7b](https://github.com/sislelabs/kuso/commit/0fbca7bfe0959aa73fdf9b9fa62db5f200defb03))
+- Fix(web): clarify env-branch vs default-branch + drop no-op rollback chip ([2b63bb8](https://github.com/sislelabs/kuso/commit/2b63bb80403f16e2795a1817774f1e5b9a5d56a5))
 
 ## [0.18.87] — 2026-06-27
 
 ### Other
-- Style(failures): gofmt build-detector test table ([4a1295e](https://github.com/sislelabs/kuso/commit/4a1295e12629c7afa754e3655bca1aed633f1a5e))
+- Style(failures): gofmt build-detector test table ([a71e1eb](https://github.com/sislelabs/kuso/commit/a71e1eb4fb22c1170774a44403ceb73938f17bca))
 
 ### ✨ Features
-- Feat(platform): health dashboard, build-hint card, truthful addon status ([75576d2](https://github.com/sislelabs/kuso/commit/75576d2799bde2238e679b0388c4a273bd4e9357))
-- Feat(platform): reconcile-health API + remediation + build-hint surfacing + CLI ([f9da1a5](https://github.com/sislelabs/kuso/commit/f9da1a589dc0c7857558a4e442368ba2ba53b828))
-- Feat(platform): failure-remediation + reconcile-health + remediator foundations ([118a929](https://github.com/sislelabs/kuso/commit/118a929d94b59123e954a974a0eed144dd37f7ba))
+- Feat(platform): health dashboard, build-hint card, truthful addon status ([0d5398e](https://github.com/sislelabs/kuso/commit/0d5398ebbe7bdc287212aa4ee1ec9312abd92798))
+- Feat(platform): reconcile-health API + remediation + build-hint surfacing + CLI ([ee3cd76](https://github.com/sislelabs/kuso/commit/ee3cd764243385eafa67b79d8d33158a19f4fa3d))
+- Feat(platform): failure-remediation + reconcile-health + remediator foundations ([ecb7f63](https://github.com/sislelabs/kuso/commit/ecb7f6384ef343fd222decc9c3e3587c5faeb47a))
 
 ## [0.18.86] — 2026-06-25
 
 ### ✨ Features
-- Feat(cli): usage, audit, ssh-keys, notification feed + users/groups/invites/config ([bb2ccb0](https://github.com/sislelabs/kuso/commit/bb2ccb0e342627b679d28973fc1495aa7f6fe240))
-- Feat(cli): node management + service wake/drift + env-scoped domains ([33d2da2](https://github.com/sislelabs/kuso/commit/33d2da2c62804465f30b7106003973f40c6b0b85))
-- Feat(cli): addon public-tcp, secret reveal, and update commands ([e0455d0](https://github.com/sislelabs/kuso/commit/e0455d07660411dd492442f3fdcfb5fddc9cb45d))
+- Feat(cli): usage, audit, ssh-keys, notification feed + users/groups/invites/config ([88d1aec](https://github.com/sislelabs/kuso/commit/88d1aecb118c718fc3895d6c0335b8d5a4fca7c7))
+- Feat(cli): node management + service wake/drift + env-scoped domains ([4d05a19](https://github.com/sislelabs/kuso/commit/4d05a191d1774ed4d3afa7c92a99a14c15bfcb6d))
+- Feat(cli): addon public-tcp, secret reveal, and update commands ([a0070d0](https://github.com/sislelabs/kuso/commit/a0070d0aaa3ada3ec5492619bd7489a73ff9b9ca))
 
 ## [0.18.85] — 2026-06-25
 
 ### 🐛 Bug Fixes
-- Fix(addons): drop immutable VCT annotation that broke all addon helm upgrades ([7ce05b7](https://github.com/sislelabs/kuso/commit/7ce05b720e763b8d4fb548617a2f6fc484bc2de5))
+- Fix(addons): drop immutable VCT annotation that broke all addon helm upgrades ([99bad5b](https://github.com/sislelabs/kuso/commit/99bad5bb960cb23be911d01393c6f18bda15218a))
 
 ## [0.18.84] — 2026-06-25
 
 ### 🧪 Tests
-- Test(httpx,placement): pin SSRF guard + placement matcher contracts ([592e7a3](https://github.com/sislelabs/kuso/commit/592e7a3dc19981c6f585547eff56db648ffae0a8))
+- Test(httpx,placement): pin SSRF guard + placement matcher contracts ([6e9d826](https://github.com/sislelabs/kuso/commit/6e9d826131c754a643c13a886338ff1a9d00fbf0))
 
 ## [0.18.83] — 2026-06-25
 
 ### ✨ Features
-- Feat(cli,obs,ux): env-group/grant CLI, run cancel/rm, build --follow, verb-aware parity, addon-crash + prev-logs, projects memo ([6603934](https://github.com/sislelabs/kuso/commit/6603934455f9eeaf27cd7d35d73886f07a6b4536))
+- Feat(cli,obs,ux): env-group/grant CLI, run cancel/rm, build --follow, verb-aware parity, addon-crash + prev-logs, projects memo ([a0a5252](https://github.com/sislelabs/kuso/commit/a0a5252f7fd7de15abec15e52a42fcaffb7aaf81))
 
 ## [0.18.82] — 2026-06-25
 
 ### ✨ Features
-- Feat(ux,perf): pre-build holding state, build deadline, HTTP liveness, OOM classify, drift cache, CLI+UI gaps ([e2cdf82](https://github.com/sislelabs/kuso/commit/e2cdf82b353eda2ee1f4e3cfa9f31b5b09894594))
+- Feat(ux,perf): pre-build holding state, build deadline, HTTP liveness, OOM classify, drift cache, CLI+UI gaps ([09eae3a](https://github.com/sislelabs/kuso/commit/09eae3a28e9591795fa5b7d65c25eeeff41ac34f))
 
 ### 🐛 Bug Fixes
-- Fix(db): grant pods/portforward RBAC + stop relaying WS error frames as TCP data ([229dac1](https://github.com/sislelabs/kuso/commit/229dac1eb4e435ae1ab561425bfcbecb48d76417))
+- Fix(db): grant pods/portforward RBAC + stop relaying WS error frames as TCP data ([457c5d7](https://github.com/sislelabs/kuso/commit/457c5d7af73f4ce45262c5c5fcb27cd46cb71fa4))
 
 ## [0.18.81] — 2026-06-24
 
 ### 🐛 Bug Fixes
-- Fix(builds,envs,addons): stuck-build timeout, promote CAS, token+PVC leaks, env-editor round-trip ([2603f4c](https://github.com/sislelabs/kuso/commit/2603f4c321cdb03d861fae1e9d9a4d7c158f5eae))
+- Fix(builds,envs,addons): stuck-build timeout, promote CAS, token+PVC leaks, env-editor round-trip ([b0451f7](https://github.com/sislelabs/kuso/commit/b0451f7db9152ca5dfda961ea5a237e5fa5977c4))
 
 ## [0.18.80] — 2026-06-24
 
 ### 🐛 Bug Fixes
-- Fix(envs): per-env DB isolation, TLS-secret + clone-PVC cleanup on delete ([ce3ccba](https://github.com/sislelabs/kuso/commit/ce3ccba437d86ee68dc032583cacb1bba5c51c88))
+- Fix(envs): per-env DB isolation, TLS-secret + clone-PVC cleanup on delete ([eda71d5](https://github.com/sislelabs/kuso/commit/eda71d52874929ba9de00393ac8b626438a9e2d0))
 
 ## [0.18.79] — 2026-06-24
 
 ### 🐛 Bug Fixes
-- Fix(public-tcp): grant operator traefik RBAC + declutter the public-URL UI ([18848ea](https://github.com/sislelabs/kuso/commit/18848eaebada96b89f534e7f8af765744e047cf8))
+- Fix(public-tcp): grant operator traefik RBAC + declutter the public-URL UI ([a7f79dd](https://github.com/sislelabs/kuso/commit/a7f79dd4068c916239e1c983828aa79f0be4446e))
 
 ## [0.18.78] — 2026-06-24
 
 ### 🐛 Bug Fixes
-- Fix(env): per-env clone NAME suffix + canvas shows only the env's own addons ([e8bfda1](https://github.com/sislelabs/kuso/commit/e8bfda16b12a2d82cddcb370c5bc426bc2e0e8f0))
+- Fix(env): per-env clone NAME suffix + canvas shows only the env's own addons ([f482405](https://github.com/sislelabs/kuso/commit/f482405d4ede628b4c3b35a4f2c10897a2993333))
 
 ## [0.18.77] — 2026-06-23
 
 ### Other
-- Merge: per-environment addon provisioning (kuso environment add gives new envs their own DB/redis/s3) ([baa4cc1](https://github.com/sislelabs/kuso/commit/baa4cc1e22aa1e1fdeb99476b423da29ab5416ca))
+- Merge: per-environment addon provisioning (kuso environment add gives new envs their own DB/redis/s3) ([b018b1c](https://github.com/sislelabs/kuso/commit/b018b1cd8a8cc976ce2e3c271c6539ccc360422a))
 
 ### ✨ Features
-- Feat(env): kuso environment add provisions per-env addons by default ([e44d61e](https://github.com/sislelabs/kuso/commit/e44d61ebfa88d219fd72792f3e6a313a488d0bd2))
-- Feat(previewdb): generalize PR clone path into env-scope-keyed EnsureEnvAddons ([d97c230](https://github.com/sislelabs/kuso/commit/d97c230cb8a7be3225e107370e0cade4fb61af81))
+- Feat(env): kuso environment add provisions per-env addons by default ([ebd8088](https://github.com/sislelabs/kuso/commit/ebd8088e15e1130c013a09fad45021138d118c91))
+- Feat(previewdb): generalize PR clone path into env-scope-keyed EnsureEnvAddons ([198ba80](https://github.com/sislelabs/kuso/commit/198ba8071be63988d79d3dedc7fffc79d59fcc6a))
 
 ### 🐛 Bug Fixes
-- Fix(cli): don't dump usage (or double-print) on runtime errors (#6) ([62db75e](https://github.com/sislelabs/kuso/commit/62db75e0125013855daa4dbb04a67e39463e535a))
+- Fix(cli): don't dump usage (or double-print) on runtime errors (#6) ([9a167fd](https://github.com/sislelabs/kuso/commit/9a167fd82025a035903f94e30e020af6cc5db023))
 
 ### 📝 Docs
-- Docs(plan): per-environment addon provisioning implementation plan ([0bc2983](https://github.com/sislelabs/kuso/commit/0bc298375ed4c62bcf66bb1a01fc59f37f93db5e))
-- Docs(spec): per-environment addon provisioning design ([d003190](https://github.com/sislelabs/kuso/commit/d0031906b1a9553efd13bb1898715b5def7eee24))
 
 ## [0.18.76] — 2026-06-22
 
 ### ✨ Features
-- Feat(service): inline rename in header + display name in build notifications ([4d1dbee](https://github.com/sislelabs/kuso/commit/4d1dbeebaaf2239fda8bc21a5b7999b69b1efa60))
+- Feat(service): inline rename in header + display name in build notifications ([3492d16](https://github.com/sislelabs/kuso/commit/3492d1641e1486ab9b3251701f2a27ec094c5b34))
 
 ## [0.18.75] — 2026-06-18
 
 ### 🐛 Bug Fixes
-- Fix(runs): kuso run inherits the service's configured env vars ([cc886b6](https://github.com/sislelabs/kuso/commit/cc886b63abc2d6263858461496c834c45e41c1f5))
-- Fix(release): commit deploy/kuso-activator.yaml on release; correct its tag ([fac0b8f](https://github.com/sislelabs/kuso/commit/fac0b8f455e1b9b8566589b0e6973ad341a88f1f))
+- Fix(runs): kuso run inherits the service's configured env vars ([a51eb4c](https://github.com/sislelabs/kuso/commit/a51eb4c7aa27f53a0bdf7d4f09f5ebf973fb98ba))
+- Fix(release): commit deploy/kuso-activator.yaml on release; correct its tag ([b280d6f](https://github.com/sislelabs/kuso/commit/b280d6f996e6e5e5a386b4091feb9f32713e4664))
 
 ## [0.18.74] — 2026-06-17
 
 ### 🐛 Bug Fixes
-- Fix(scale-to-zero): activator as direct backend; fix cold-start dial races ([a8d29cf](https://github.com/sislelabs/kuso/commit/a8d29cfe54e52c3ae66b89fcb00e18b3ae27917f))
+- Fix(scale-to-zero): activator as direct backend; fix cold-start dial races ([2569ced](https://github.com/sislelabs/kuso/commit/2569ced9efe7f4d7939e37d144c0dc15b966ed6a))
 
 ## [0.18.73] — 2026-06-17
 
 ### ✨ Features
-- Feat(scale-to-zero): activator proxy + idle detector for sleep services ([f7c86d0](https://github.com/sislelabs/kuso/commit/f7c86d0d8cdd38450bd20b86b71e9beeed4301c3))
-- Feat(cli): payload template — external-secrets guidance + redis addon + apply-safe comments ([103586f](https://github.com/sislelabs/kuso/commit/103586fbeb1cd4832ea4bcba2b89e965e179fc09))
-- Feat(auth): configurable + disable-able session lifetime ([41c505a](https://github.com/sislelabs/kuso/commit/41c505ac44b40d148e28fab01d48aaf7064fa14f))
+- Feat(scale-to-zero): activator proxy + idle detector for sleep services ([ca6f73a](https://github.com/sislelabs/kuso/commit/ca6f73ab1c4a686ad5341547ec2da2f85a77e3cc))
+- Feat(cli): payload template — external-secrets guidance + redis addon + apply-safe comments ([0ccf017](https://github.com/sislelabs/kuso/commit/0ccf0178497014128433cbe546fdd4781286a0f3))
+- Feat(auth): configurable + disable-able session lifetime ([a8e1a1e](https://github.com/sislelabs/kuso/commit/a8e1a1e5cb18be28b11ca08eb07aca7e3b6ec2e1))
 
 ### 🐛 Bug Fixes
-- Fix(spec): generated-secret export round-trip + shadow-guard on generate ([4993170](https://github.com/sislelabs/kuso/commit/4993170d1661413a7bdc72da83bf4fcbff402be3))
+- Fix(spec): generated-secret export round-trip + shadow-guard on generate ([e0fb96f](https://github.com/sislelabs/kuso/commit/e0fb96fdebe404621bc20b44c145e7883768a057))
 
 ### 🧪 Tests
-- Test(kube): regenerate kusoenvironments CRD golden for publicEnv ([421bdb9](https://github.com/sislelabs/kuso/commit/421bdb953629275f6bb34ea2295e52aa08a86669))
+- Test(kube): regenerate kusoenvironments CRD golden for publicEnv ([7ac6e03](https://github.com/sislelabs/kuso/commit/7ac6e034ec81540da8d9e44004ff6127d556c521))
 
 ## [0.18.72] — 2026-06-14
 
 ### 🐛 Bug Fixes
-- Fix(install): pgbouncer pg_hba md5 + missing publicEnv on env CRD — two fresh-install blockers ([afd7cf4](https://github.com/sislelabs/kuso/commit/afd7cf46f0a974c7e7a4891240f50ba98706bf02))
-- Fix(postgres): store kuso role as md5 so pgbouncer auth works on fresh install ([158b73f](https://github.com/sislelabs/kuso/commit/158b73f6d80d5d035085350230ea3461adca0b63))
+- Fix(install): pgbouncer pg_hba md5 + missing publicEnv on env CRD — two fresh-install blockers ([792d826](https://github.com/sislelabs/kuso/commit/792d826f0554e5e6b25fd2dff0928d337d281b8e))
+- Fix(postgres): store kuso role as md5 so pgbouncer auth works on fresh install ([4a67fa4](https://github.com/sislelabs/kuso/commit/4a67fa4b8d303d8f530b9b5fdb8c112444527168))
 
 ## [0.18.71] — 2026-06-14
 
 ### ✨ Features
-- Feat(cli): kuso init --template payload ([9b4c249](https://github.com/sislelabs/kuso/commit/9b4c2492922479c4130cb9cc9d9fc739002f252b))
-- Feat(spec): build-time env as a CRD field (buildArgs + publicEnv) ([c3d915c](https://github.com/sislelabs/kuso/commit/c3d915ca2ed8277695beb8623367d6a5704b2a36))
-- Feat(spec): generated secrets in kuso.yml ({generate: hex32}, generate-once) ([8d851eb](https://github.com/sislelabs/kuso/commit/8d851ebe2c35857636b0e2b28aacf5df6718b77f))
-- Feat(mcp): deploy tools — apply, build, set_env, set_secret, logs, status ([3149a16](https://github.com/sislelabs/kuso/commit/3149a16544772172eda695959d6809175c26b733))
-- Feat(spec): expose release hook in kuso.yml (apply + create + export) ([a50e643](https://github.com/sislelabs/kuso/commit/a50e643fdae3ead90223d825a8a626298c2bb5eb))
+- Feat(cli): kuso init --template payload ([6c973bf](https://github.com/sislelabs/kuso/commit/6c973bf1903df0e4661540328e51a151a8505527))
+- Feat(spec): build-time env as a CRD field (buildArgs + publicEnv) ([7f2262c](https://github.com/sislelabs/kuso/commit/7f2262c94f39f9edf1171df04a62d41b4122f921))
+- Feat(spec): generated secrets in kuso.yml ({generate: hex32}, generate-once) ([7878719](https://github.com/sislelabs/kuso/commit/7878719cfc83f0eaa5bc8e30110b2a8a4d14f3de))
+- Feat(mcp): deploy tools — apply, build, set_env, set_secret, logs, status ([d7b85c3](https://github.com/sislelabs/kuso/commit/d7b85c38326d7408bd9c2e0504e5ecb0ecb0f063))
+- Feat(spec): expose release hook in kuso.yml (apply + create + export) ([ef424ed](https://github.com/sislelabs/kuso/commit/ef424ed768398ea3cbe554035fb5a62b9ff76a52))
 
 ### 🐛 Bug Fixes
-- Fix(install): bump stale KUSO_SERVER_VERSION default + stop it drifting ([3a02f07](https://github.com/sislelabs/kuso/commit/3a02f074356f85afe60f0f4826226d07cb796430))
+- Fix(install): bump stale KUSO_SERVER_VERSION default + stop it drifting ([e5521eb](https://github.com/sislelabs/kuso/commit/e5521eb0d51768dc179944fda1eb28f06ef90230))
 
 ### 🧪 Tests
-- Test(kube): regenerate CRD schema goldens for buildArgs/publicEnv/dockerfile ([0f37624](https://github.com/sislelabs/kuso/commit/0f3762422f699c32cc3db915bca08b916716554c))
+- Test(kube): regenerate CRD schema goldens for buildArgs/publicEnv/dockerfile ([8f98704](https://github.com/sislelabs/kuso/commit/8f9870467de8b780a50bb52cf4564699764851dc))
 
 ## [0.18.70] — 2026-06-14
 
 ### 🐛 Bug Fixes
-- Fix(install): apply kusoruns CRD so the operator doesn't crashloop ([3145c27](https://github.com/sislelabs/kuso/commit/3145c275e7cd63305ee7d65b98a7bd365ed0077f))
-- Fix(release): stop dangling-operator-pin when operator image isn't rebuilt ([a6b6d14](https://github.com/sislelabs/kuso/commit/a6b6d141468393d1158fe9293f27ffad92ab01b7))
-- Fix(drift): stop reporting per-env domain divergence as pending changes ([e506ed3](https://github.com/sislelabs/kuso/commit/e506ed37a6ee35e9b34c04fe7432d45958cbf7ea))
-- Fix(hpa): scaleUp stabilization 60s->120s to ride out rollout metric gaps ([3da1b8a](https://github.com/sislelabs/kuso/commit/3da1b8ac3d157146892ccc535db8e46079c50107))
+- Fix(install): apply kusoruns CRD so the operator doesn't crashloop ([c36e6e7](https://github.com/sislelabs/kuso/commit/c36e6e7a897cb9e8a9a112823c3f31a1210729eb))
+- Fix(release): stop dangling-operator-pin when operator image isn't rebuilt ([388a1d9](https://github.com/sislelabs/kuso/commit/388a1d9a487e2899c722680666e00b66a054aa18))
+- Fix(drift): stop reporting per-env domain divergence as pending changes ([911dc28](https://github.com/sislelabs/kuso/commit/911dc28285b8d2616358cd51a96cf6bf11a11835))
+- Fix(hpa): scaleUp stabilization 60s->120s to ride out rollout metric gaps ([4145dd0](https://github.com/sislelabs/kuso/commit/4145dd05590241002757c224a7ba0d669baba574))
 
 ## [0.18.69] — 2026-06-11
 
 ### ✨ Features
-- Feat(services): expose custom Dockerfile-path field in the UI ([84ee10b](https://github.com/sislelabs/kuso/commit/84ee10b3c25a13fd7bfff1812e1855c39f396b84))
+- Feat(services): expose custom Dockerfile-path field in the UI ([3129c0e](https://github.com/sislelabs/kuso/commit/3129c0e4a27b2a7873f2e6269f469a840e5f7b85))
 
 ## [0.18.68] — 2026-06-11
 
 ### ✨ Features
-- Feat(addons): add MongoDB, RabbitMQ, and Valkey addon kinds ([a87a76f](https://github.com/sislelabs/kuso/commit/a87a76f15585f0b767b19b386785e5258274ed0b))
+- Feat(addons): add MongoDB, RabbitMQ, and Valkey addon kinds ([62afa76](https://github.com/sislelabs/kuso/commit/62afa7634c934e0e5d1ce98e0e7353a90081df9a))
 
 ### 🐛 Bug Fixes
-- Fix(env): unset now propagates to envs (drop orphaned inherited vars) ([307d60f](https://github.com/sislelabs/kuso/commit/307d60fb5080bc2c1f8df00c7468a964f532f7b0))
+- Fix(env): unset now propagates to envs (drop orphaned inherited vars) ([b0a261f](https://github.com/sislelabs/kuso/commit/b0a261f631aa549996aa7da14d211ede7cefc638))
 
 ## [0.18.67] — 2026-06-11
 
 ### ✨ Features
-- Feat(addons): per-addon postgres TLS opt-in (spec.tls) ([e467040](https://github.com/sislelabs/kuso/commit/e467040c54731850d887fd19db062b160170ecb7))
-- Feat(cli): kuso project addon list/subscribe/unsubscribe ([e676abf](https://github.com/sislelabs/kuso/commit/e676abfb865dbca796e647c4ec81e263d0bf85c0))
+- Feat(addons): per-addon postgres TLS opt-in (spec.tls) ([42c7b27](https://github.com/sislelabs/kuso/commit/42c7b272722e3ef32fe4855bf2f5177c2ab9c369))
+- Feat(cli): kuso project addon list/subscribe/unsubscribe ([5934b87](https://github.com/sislelabs/kuso/commit/5934b878b00da7dfeb130e6e183dd88f9cb8d9ef))
 
 ### 🐛 Bug Fixes
-- Fix(addons): restore redpanda to the add-addon catalog + canvas icon ([15da68a](https://github.com/sislelabs/kuso/commit/15da68a0dabb4a3c7feb894cc5aac6af268b75e3))
+- Fix(addons): restore redpanda to the add-addon catalog + canvas icon ([ba233d0](https://github.com/sislelabs/kuso/commit/ba233d07a26f6261cc770463603018e8f3a71185))
 
 ## [0.18.66] — 2026-06-11
 
 ### 🐛 Bug Fixes
-- Fix(addons): postgres addon serves plaintext, conn uses sslmode=disable ([1f21ba9](https://github.com/sislelabs/kuso/commit/1f21ba97ffcc482e7579d77a8a41641866b8b537))
+- Fix(addons): postgres addon serves plaintext, conn uses sslmode=disable ([bffc980](https://github.com/sislelabs/kuso/commit/bffc980e24b75f06ad560db488cd601ff71ad75d))
 
 ## [0.18.65] — 2026-06-11
 
 ### 🐛 Bug Fixes
-- Fix(jobs+hpa): carry valueFrom into release/preview Jobs; tame HPA scaling ([76855c6](https://github.com/sislelabs/kuso/commit/76855c6dbd5d3b32223e52fa16e433c43a7fa02b))
-- Fix(cli): decode the wrapped {values:{...}} addon secret in db connect ([b45732e](https://github.com/sislelabs/kuso/commit/b45732e137d1d5af96cea888245b8f114f3b2d0e))
+- Fix(jobs+hpa): carry valueFrom into release/preview Jobs; tame HPA scaling ([1fb2972](https://github.com/sislelabs/kuso/commit/1fb2972fec290039f61a4a398b4183180b7df736))
+- Fix(cli): decode the wrapped {values:{...}} addon secret in db connect ([4f07963](https://github.com/sislelabs/kuso/commit/4f07963269b2755b7a1e76e9e8906f7680c6716e))
 
 ## [0.18.64] — 2026-06-11
 
 ### 🐛 Bug Fixes
-- Fix(notify): show the live-app link for auto-host services on build success ([71abefd](https://github.com/sislelabs/kuso/commit/71abefd28362f0ffc12379dc452d47b483300681))
+- Fix(notify): show the live-app link for auto-host services on build success ([f64c566](https://github.com/sislelabs/kuso/commit/f64c56631a6be5262abfbf1f03161a93deb93336))
 
 ## [0.18.63] — 2026-06-11
 
 ### ✨ Features
-- Feat(incidents): per-project opt-in for the incident agent ([e550501](https://github.com/sislelabs/kuso/commit/e55050122d62d405ad172ca7400fe677701404f7))
+- Feat(incidents): per-project opt-in for the incident agent ([6f253d8](https://github.com/sislelabs/kuso/commit/6f253d8c5d9fff2452b6e00fc6cc0dd40fac91e0))
 
 ### 🐛 Bug Fixes
-- Fix(github): tolerate App-install redirect on the OAuth callback ([539c107](https://github.com/sislelabs/kuso/commit/539c1078d5c9b1c066b2f27fafd04ef2b0cabb72))
-- Fix(addons): postgres conn uses sslmode=no-verify so node apps connect ([e34a265](https://github.com/sislelabs/kuso/commit/e34a2658c096eba459f8f1451d3d47da5302f06e))
+- Fix(github): tolerate App-install redirect on the OAuth callback ([b80d55b](https://github.com/sislelabs/kuso/commit/b80d55bdebc14c52e80dcef56f6a1ab089ba4928))
+- Fix(addons): postgres conn uses sslmode=no-verify so node apps connect ([4b8efe3](https://github.com/sislelabs/kuso/commit/4b8efe31bd019e25766e1050ece4e335c1318323))
 
 ## [0.18.62] — 2026-06-11
 
 ### ✨ Features
-- Feat(github): make adding another org a first-class action ([5cde943](https://github.com/sislelabs/kuso/commit/5cde94318b14314bdacd25a65b8a0a42a31fa465))
+- Feat(github): make adding another org a first-class action ([eec2329](https://github.com/sislelabs/kuso/commit/eec23295e99c9b4030510517cd8d4a2d374339d5))
 
 ## [0.18.61] — 2026-06-11
 
 ### 🐛 Bug Fixes
-- Fix(security): close auth/WS gaps, secret RMW races, and env-override loss ([f56d01b](https://github.com/sislelabs/kuso/commit/f56d01b4fb39c319559cb1bc7707d8f2299c0d66))
+- Fix(security): close auth/WS gaps, secret RMW races, and env-override loss ([c0ead7e](https://github.com/sislelabs/kuso/commit/c0ead7e8ae19ce245f3a952aa7a0089de9873746))
 
 ## [0.18.60] — 2026-06-11
 
 ### 🐛 Bug Fixes
-- Fix(incidents): keep the Claude Code token fresh (it expires ~daily) ([4bc0619](https://github.com/sislelabs/kuso/commit/4bc0619f7548635ca1ee1425b0232546c0dc6127))
+- Fix(incidents): keep the Claude Code token fresh (it expires ~daily) ([24877cd](https://github.com/sislelabs/kuso/commit/24877cd0b78b8b57d7bb7fc1827a3f3046cd9335))
 
 ## [0.18.59] — 2026-06-10
 
 ### ✨ Features
-- Feat(incidents): settings page to enable + configure the incident agent ([6153444](https://github.com/sislelabs/kuso/commit/61534441b9895656366654fbd25f0cf2c17f3412))
+- Feat(incidents): settings page to enable + configure the incident agent ([39e6493](https://github.com/sislelabs/kuso/commit/39e649398fc55d977e286ed7e4f45b992165ee7c))
 
 ### 📝 Docs
-- Docs(spec): incident-agent settings page design ([f76893b](https://github.com/sislelabs/kuso/commit/f76893b15e78a43cf3868110cab445487760bb6f))
+- Docs(spec): incident-agent settings page design ([e80be44](https://github.com/sislelabs/kuso/commit/e80be445a16b8e7a6c3d9146aa40e4e9c44e09e9))
 
 ## [0.18.58] — 2026-06-10
 
 ### ✨ Features
-- Feat(incidents): implement-phase graceful no-repo + clone-only plumbing test ([f1ffe91](https://github.com/sislelabs/kuso/commit/f1ffe91f1557f4966f3ad922388332aec1189b42))
+- Feat(incidents): implement-phase graceful no-repo + clone-only plumbing test ([cf95d37](https://github.com/sislelabs/kuso/commit/cf95d3716522b3cc06699d549f20db87bffded41))
 
 ## [0.18.57] — 2026-06-10
 
 ### 🐛 Bug Fixes
-- Fix(incidents): server honors ?state= filter; bot list-envelope; manifest no longer clobbers channel id ([ba65b5c](https://github.com/sislelabs/kuso/commit/ba65b5c14776b0c06794ef8227ebd8123075c028))
+- Fix(incidents): server honors ?state= filter; bot list-envelope; manifest no longer clobbers channel id ([9a205a1](https://github.com/sislelabs/kuso/commit/9a205a1c25ba564c9cae48c470efa6c0b6d77585))
 
 ## [0.18.56] — 2026-06-10
 
 ### 🐛 Bug Fixes
-- Fix(incidents): live-e2e fixes — KUSO_TOKEN optional, Service :80, CLI list envelope ([ee8dc4d](https://github.com/sislelabs/kuso/commit/ee8dc4d548aba33e0e65d8b58ab9ea9e33023b2c))
+- Fix(incidents): live-e2e fixes — KUSO_TOKEN optional, Service :80, CLI list envelope ([059a70f](https://github.com/sislelabs/kuso/commit/059a70f61f4184be4f52f9e5c491f292f6cd7d19))
 
 ## [0.18.55] — 2026-06-10
 
 ### Other
-- Build(incidents): make targets for agent + bot images; pin bot deploy to v0.18.55 ([5ae2200](https://github.com/sislelabs/kuso/commit/5ae2200d591eed9fd4f029d59974c0e75b976e53))
+- Build(incidents): make targets for agent + bot images; pin bot deploy to v0.18.55 ([76d3f9a](https://github.com/sislelabs/kuso/commit/76d3f9a5a8e49858b888cecee8889c8bd6e7009a))
 
 ### ✨ Features
-- Feat(incidents): autonomous incident-response agent ([e5e3dd6](https://github.com/sislelabs/kuso/commit/e5e3dd67aea10296b727f3b86b4891369e01ce8b))
+- Feat(incidents): autonomous incident-response agent ([17d771b](https://github.com/sislelabs/kuso/commit/17d771be1afc8566943eec365187cf656f5d1b04))
 
 ### 📝 Docs
-- Docs(spec): autonomous incident-response agent design ([2d68882](https://github.com/sislelabs/kuso/commit/2d6888278e518a44b027a8757c0b3df4545ee6a2))
+- Docs(spec): autonomous incident-response agent design ([1bc8f48](https://github.com/sislelabs/kuso/commit/1bc8f483d2ed46eb453c26cb7671964f508bdb55))
 
 ## [0.18.54] — 2026-06-10
 
 ### 🐛 Bug Fixes
-- Fix(audit): use Postgres $N placeholders, not SQLite ? ([6658259](https://github.com/sislelabs/kuso/commit/6658259c3d44bd382083272ae3fc891d5d447b5d))
+- Fix(audit): use Postgres $N placeholders, not SQLite ? ([e552ec4](https://github.com/sislelabs/kuso/commit/e552ec44b7a3224b015af18e6493309cf230bce5))
 
 ## [0.18.53] — 2026-06-10
 
 ### ✨ Features
-- Feat(addons): data browser/editor on the postgres SQL tab ([1464108](https://github.com/sislelabs/kuso/commit/1464108543c9a684c62c322b9865f931e5d09983))
+- Feat(addons): data browser/editor on the postgres SQL tab ([84e2e8c](https://github.com/sislelabs/kuso/commit/84e2e8c35fb3d027413268b522ea3114705617d7))
 
 ### 📝 Docs
-- Docs(spec): addon data browser/editor design ([9b8e80d](https://github.com/sislelabs/kuso/commit/9b8e80d1a113af7ecd5819ebd4e65fbaad75f900))
 
 ## [0.18.52] — 2026-06-10
 
 ### 🐛 Bug Fixes
-- Fix(pkgupdates): parse drain pod-list with jq, not fragile awk ([5c09f45](https://github.com/sislelabs/kuso/commit/5c09f4500cc104be82de487adfbccc420c93635d))
+- Fix(pkgupdates): parse drain pod-list with jq, not fragile awk ([bc85716](https://github.com/sislelabs/kuso/commit/bc857167167615b4dc9a5176b75c9204d683522a))
 
 ### 📝 Docs
-- Docs(pkg-probe): note eviction RBAC is core-group, not policy (verified live) ([a3a497f](https://github.com/sislelabs/kuso/commit/a3a497f61b4c3731c900e8a1f242acb4ab01ffc3))
+- Docs(pkg-probe): note eviction RBAC is core-group, not policy (verified live) ([a5bf777](https://github.com/sislelabs/kuso/commit/a5bf777e0ecbebb90c562c166625d0495d7904c9))
 
 ## [0.18.51] — 2026-06-10
 
 ### ✨ Features
-- Feat(pkgupdates): daily aggregated update notification + rolling node drain ([4fd3094](https://github.com/sislelabs/kuso/commit/4fd3094a89fe4908ed936efca77dc16034f076a1))
+- Feat(pkgupdates): daily aggregated update notification + rolling node drain ([d2727e4](https://github.com/sislelabs/kuso/commit/d2727e4e28a7612465f02bfcc2cc855f312b28f0))
 
 ## [0.18.50] — 2026-06-09
 
 ### 🐛 Bug Fixes
-- Fix(cli): kuso upgrade falsely reported "timed out after 15m" on success ([c29fcb0](https://github.com/sislelabs/kuso/commit/c29fcb03be743c27269bab593c4ee202ac61ca1f))
+- Fix(cli): kuso upgrade falsely reported "timed out after 15m" on success ([2405127](https://github.com/sislelabs/kuso/commit/24051272d6f5cb128c683c29ad79c96cd8d3bc6f))
 
 ## [0.18.49] — 2026-06-09
 
 ### 🐛 Bug Fixes
-- Fix(addons): emit DIRECT_URL conn key so Prisma migrations skip the pooler ([94ddc12](https://github.com/sislelabs/kuso/commit/94ddc124651f073b182c829e949115c1b6c1d82f))
+- Fix(addons): emit DIRECT_URL conn key so Prisma migrations skip the pooler ([c9ce846](https://github.com/sislelabs/kuso/commit/c9ce84615e876a61a6ed05566cf9c611eef983e4))
 
 ## [0.18.48] — 2026-06-08
 
 ### ✨ Features
-- Feat(deploy): allow command override for any runtime, not just worker ([425a228](https://github.com/sislelabs/kuso/commit/425a2282182a02aa0c77e9032bb5172ca7b8e6fa))
-- Feat(builds): custom Dockerfile filename per service ([034ecc7](https://github.com/sislelabs/kuso/commit/034ecc77a1c9d1340502d6082a583e6cbb61c128))
-- Feat(addons): redpanda (Kafka) addon kind ([480fe97](https://github.com/sislelabs/kuso/commit/480fe970c1e787c49fdf2bd441734dbef88a77e7))
-- Feat(import): docker-compose → kuso import (CLI + web) ([74aa708](https://github.com/sislelabs/kuso/commit/74aa708ed1be64d9141aaaa00684011d25ad0f06))
+- Feat(deploy): allow command override for any runtime, not just worker ([545677a](https://github.com/sislelabs/kuso/commit/545677a7a6bffb9274967e3c601c0c59b0b1e4b5))
+- Feat(builds): custom Dockerfile filename per service ([c542e9c](https://github.com/sislelabs/kuso/commit/c542e9ce7c1a37f489794ae87f480e3c5ac367ce))
+- Feat(addons): redpanda (Kafka) addon kind ([07906db](https://github.com/sislelabs/kuso/commit/07906db6371a0529301a1882a2e2ce2355af1d42))
+- Feat(import): docker-compose → kuso import (CLI + web) ([115c398](https://github.com/sislelabs/kuso/commit/115c3989d1e29c455c169e9217498a4ecdfa9e4c))
 
 ### 🐛 Bug Fixes
-- Fix(rbac): grant kuso-server get/list services (node-bootstrap registry lookup) ([2bfd651](https://github.com/sislelabs/kuso/commit/2bfd651c006130eb71c3a7018bd35c29fbedb7fb))
-- Fix(nodejoin): auto-wire in-cluster registry on joining nodes ([a5284cf](https://github.com/sislelabs/kuso/commit/a5284cfd95e26b65b063a164d6008cf6e616e647))
-- Fix(nodejoin): drop 'set +o history' — dash aborts on it ([c1cdf3c](https://github.com/sislelabs/kuso/commit/c1cdf3c9b5aeeea028cd3717338f4f594c03a5e4))
-- Fix(addons): clickhouse pass CLICKHOUSE_PASSWORD to container env ([f980867](https://github.com/sislelabs/kuso/commit/f980867e96a250906873d87fa4cf9ccd47c45467))
-- Fix(migrate): normalize Coolify base_directory + dedupe/filter env vars ([ab5f766](https://github.com/sislelabs/kuso/commit/ab5f7667079a50ff4b0f2e1498e3454e9adc743d))
-- Fix(crd): drop propertyNames from kusobuilds.buildEnv (unbreaks apply) ([22800de](https://github.com/sislelabs/kuso/commit/22800de49209694074ab9de332ec0ac20ad9900c))
-- Fix(security): validate spec.dockerfile against shell-injection ([053be32](https://github.com/sislelabs/kuso/commit/053be32799e783b0ddf2769aaac0e90d656a89d6))
-- Fix(addons): clickhouse writable users.d (non-root entrypoint rewrite) ([b6c3718](https://github.com/sislelabs/kuso/commit/b6c37188937fd5eefbd48e9452549efc19de23a1))
-- Fix(addons): redpanda rpc-addr binds 0.0.0.0, advertises service DNS ([4d05fa5](https://github.com/sislelabs/kuso/commit/4d05fa5f1af8ffdfdd245db59c50bbd7f80e5c67))
-- Fix(addons): redpanda writable /etc/redpanda + HOME (non-root) ([703a27f](https://github.com/sislelabs/kuso/commit/703a27f589192b92a63cca2ffef3ab66601d7bf3))
-- Fix(addons): run redpanda via image entrypoint (rpk), not raw binary ([fbb88e5](https://github.com/sislelabs/kuso/commit/fbb88e50876ebe88b4d965149c1df2bd12d85a7f))
-- Fix(addons): redpanda args as separate argv tokens ([c286aec](https://github.com/sislelabs/kuso/commit/c286aec11ff06bfbe530e9b8768e865e937e20fb))
-- Fix(addons): redpanda args must be one flag+value string each ([98cca3f](https://github.com/sislelabs/kuso/commit/98cca3f3e5876374ee9bff87f00f348c6713d78f))
-- Fix(crd): add redpanda to KusoAddon spec.kind enum ([70c4159](https://github.com/sislelabs/kuso/commit/70c4159783573e25d415ba004528b493427ef44f))
-- Fix(import): map only implemented addon kinds + correct conn URL key ([10ce96e](https://github.com/sislelabs/kuso/commit/10ce96edc4a0a29cc316e122e9c7bbc4c15b2f0e))
+- Fix(rbac): grant kuso-server get/list services (node-bootstrap registry lookup) ([96b1c50](https://github.com/sislelabs/kuso/commit/96b1c50ea2cd529919db7837f4d85d4c2e1afeab))
+- Fix(nodejoin): auto-wire in-cluster registry on joining nodes ([2b6687d](https://github.com/sislelabs/kuso/commit/2b6687dde4d78fb0532184ff41a592a8f006c598))
+- Fix(nodejoin): drop 'set +o history' — dash aborts on it ([0e94249](https://github.com/sislelabs/kuso/commit/0e94249a23c4272fea845f8baba527cf7320c6b5))
+- Fix(addons): clickhouse pass CLICKHOUSE_PASSWORD to container env ([44fe3c7](https://github.com/sislelabs/kuso/commit/44fe3c7936a4824436325b06aa0a6d07063a732f))
+- Fix(migrate): normalize Coolify base_directory + dedupe/filter env vars ([968e799](https://github.com/sislelabs/kuso/commit/968e799e3298f877952427f0acff01da26fd9be3))
+- Fix(crd): drop propertyNames from kusobuilds.buildEnv (unbreaks apply) ([2ae03ef](https://github.com/sislelabs/kuso/commit/2ae03ef3c8a780a0b5237401bc0486fed492b276))
+- Fix(security): validate spec.dockerfile against shell-injection ([d6694c7](https://github.com/sislelabs/kuso/commit/d6694c7d13e9c870854c9d2b2a722383cdb3b2af))
+- Fix(addons): clickhouse writable users.d (non-root entrypoint rewrite) ([f042392](https://github.com/sislelabs/kuso/commit/f042392227ca3e0d1cbae5d15d96a0b111895098))
+- Fix(addons): redpanda rpc-addr binds 0.0.0.0, advertises service DNS ([f80d032](https://github.com/sislelabs/kuso/commit/f80d0327013f50c7abbecfe4606096b3051dd68e))
+- Fix(addons): redpanda writable /etc/redpanda + HOME (non-root) ([d806227](https://github.com/sislelabs/kuso/commit/d806227faad17d2405d9f829003cbc6d251e6f70))
+- Fix(addons): run redpanda via image entrypoint (rpk), not raw binary ([67dcdd6](https://github.com/sislelabs/kuso/commit/67dcdd639274fbeaec152f30b1ed1e3fd6f21a11))
+- Fix(addons): redpanda args as separate argv tokens ([b43dd14](https://github.com/sislelabs/kuso/commit/b43dd146a86122202927f2716033478738fa9f39))
+- Fix(addons): redpanda args must be one flag+value string each ([ff4a98f](https://github.com/sislelabs/kuso/commit/ff4a98f2c504a557800b3713d4c27833dbd9375c))
+- Fix(crd): add redpanda to KusoAddon spec.kind enum ([5bc4a23](https://github.com/sislelabs/kuso/commit/5bc4a236ca44e6e2b776a26d397919671d582ac5))
+- Fix(import): map only implemented addon kinds + correct conn URL key ([e7319b5](https://github.com/sislelabs/kuso/commit/e7319b5ebb79e377e2ddb876abd21979335d1a73))
 
 ### 📝 Docs
-- Docs(nodejoin,skill): registry wiring, KUSO_K3S_URL, firewall ports + v0.18 features ([c47510a](https://github.com/sislelabs/kuso/commit/c47510aa2c9c29b9daf41d3775a17991e616dec9))
-- Docs(import): docker-compose → kuso import design spec ([1847586](https://github.com/sislelabs/kuso/commit/1847586055fee3880379ce99b5dc031222165cd7))
+- Docs(nodejoin,skill): registry wiring, KUSO_K3S_URL, firewall ports + v0.18 features ([6358919](https://github.com/sislelabs/kuso/commit/6358919576444b97c249b903b28cd3f6cf3c123f))
+- Docs(import): docker-compose → kuso import design spec ([3ad9f7b](https://github.com/sislelabs/kuso/commit/3ad9f7b820920eebab1c4ad5f1057bc307dadd11))
 
 ## [0.18.33] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(crd): align volume schema field names with KusoVolume (sizeGi/accessMode) ([33a81d3](https://github.com/sislelabs/kuso/commit/33a81d3c15c8fc66a65a1fd0ad3d784f20b16a7b))
+- Fix(crd): align volume schema field names with KusoVolume (sizeGi/accessMode) ([5b6588b](https://github.com/sislelabs/kuso/commit/5b6588b562aafe862e7d20dfbd77a37d044742dd))
 
 ## [0.18.32] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): nixpacks build-env values with spaces no longer break the build ([a287a4e](https://github.com/sislelabs/kuso/commit/a287a4e9281b2dd7457e4fe49bb2ee7d67a4c697))
+- Fix(builds): nixpacks build-env values with spaces no longer break the build ([54bb12b](https://github.com/sislelabs/kuso/commit/54bb12be00cc303134178c80adc1d9be3adf742f))
 
 ### 📝 Docs
-- Docs(migration): log NODE_ENV + dockerfile build-env fixes, full re-verify ([4bc6fb3](https://github.com/sislelabs/kuso/commit/4bc6fb3f1c295c9ff8d20d8059c724817574b352))
 
 ## [0.18.31] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): pass build-time env to raw-Dockerfile builds as build-args ([c275215](https://github.com/sislelabs/kuso/commit/c2752157e741d21dce4c0924eadc2083c9e94d66))
+- Fix(builds): pass build-time env to raw-Dockerfile builds as build-args ([82e4407](https://github.com/sislelabs/kuso/commit/82e440774c47770d554dfae797b38586e2ff64b8))
 
 ## [0.18.30] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): don't inject NODE_ENV (and runtime-only keys) into the build ([a4eb0ff](https://github.com/sislelabs/kuso/commit/a4eb0ff730d2c8a2714b5fa5fdd685f73ef8f2b1))
+- Fix(builds): don't inject NODE_ENV (and runtime-only keys) into the build ([aff735b](https://github.com/sislelabs/kuso/commit/aff735b13e2e11378025896f1b2e9fbb0fd95e41))
 
 ### 📝 Docs
-- Docs(migration): log env-propagation fix + projects-grid feature ([f4a0342](https://github.com/sislelabs/kuso/commit/f4a0342136c9eb4fa2913f84cba05d1e09c2992a))
 
 ## [0.18.29] — 2026-06-04
 
 ### ✨ Features
-- Feat(projects): per-user starring + folders + equal-height cards ([afd3002](https://github.com/sislelabs/kuso/commit/afd300225d8417fec930c48c2c3e29cd9fd6b05b))
+- Feat(projects): per-user starring + folders + equal-height cards ([6f18994](https://github.com/sislelabs/kuso/commit/6f18994fee77699944e9202ae6cd2c8693404a01))
 
 ## [0.18.28] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(env): explicit per-env override marker stops stale seeds shadowing service ([c98c47e](https://github.com/sislelabs/kuso/commit/c98c47e3306ca63346e9b9b601c8fd9aab65edf0))
+- Fix(env): explicit per-env override marker stops stale seeds shadowing service ([f4ebacb](https://github.com/sislelabs/kuso/commit/f4ebacb5f9ae93e50c0c2c2b76836d62c29f22b4))
 
 ## [0.18.27] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(ui): project card domain falls back to detected frontend's default host ([dc7ec8d](https://github.com/sislelabs/kuso/commit/dc7ec8db8aacfefccb17a8fb6aafad6cb06c8668))
+- Fix(ui): project card domain falls back to detected frontend's default host ([8b7c893](https://github.com/sislelabs/kuso/commit/8b7c8938450c2ffdd590b9ee89c0d5113bcf9072))
 
 ### 📝 Docs
-- Docs(migration): full e2e results — 11/14 apps verified (DB parity + pooler query + HTTP) ([8cefc78](https://github.com/sislelabs/kuso/commit/8cefc7894f9ce1f69c97067107757c0c2489b81b))
-- Docs(migration): runtime blocker chain resolved (v0.18.25 env-ref, v0.18.26 netpolicy); all 13 apps Running ([cf53ac1](https://github.com/sislelabs/kuso/commit/cf53ac119631d6a59ad0d7297042487f3fa4bdf5))
 
 ## [0.18.26] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(netpolicy): allow project egress to the cluster-DB pooler/PG ([3eab6ba](https://github.com/sislelabs/kuso/commit/3eab6ba3f2480d71364d92553e89434987f6989b))
+- Fix(netpolicy): allow project egress to the cluster-DB pooler/PG ([c541675](https://github.com/sislelabs/kuso/commit/c541675384b30d61d11173d10b844c599774568b))
 
 ## [0.18.25] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(env): stale unresolved ${{ }} literal is not a per-env override ([0aa8936](https://github.com/sislelabs/kuso/commit/0aa89361d1024899aabf6b58b571fcd50f34fa9f))
+- Fix(env): stale unresolved ${{ }} literal is not a per-env override ([a0f5954](https://github.com/sislelabs/kuso/commit/a0f5954bab7da4f87d9e9d0565ecb86dd5d4a200))
 
 ### 📝 Docs
-- Docs(migration): final session status — 14 apps migrated, env-ref propagation bug root-caused ([94512ce](https://github.com/sislelabs/kuso/commit/94512ce68d834d50ef70bdfadbb81333f18f262f))
 
 ## [0.18.24] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(apply): resolve ${{ addon.KEY }} refs in pending mode (kuso apply) ([3f0a3ff](https://github.com/sislelabs/kuso/commit/3f0a3ff6fc52dc6e463ee061c8a68b762bd77fd9))
+- Fix(apply): resolve ${{ addon.KEY }} refs in pending mode (kuso apply) ([695cfad](https://github.com/sislelabs/kuso/commit/695cfad5cda67bf1c0a4a591394886be6fa52ecc))
 
 ### 📝 Docs
-- Docs(migration): build-env feature shipped (v0.18.23); 6 apps fully migrated ([36325f7](https://github.com/sislelabs/kuso/commit/36325f73c30e0ffaa37603655ef05e1c6a729c5a))
 
 ## [0.18.23] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): export NIXPACKS_* build-env into nixpacks process env (toolchain selection) ([e1af453](https://github.com/sislelabs/kuso/commit/e1af45347cf149e6f67e2fe3721642733e612033))
+- Fix(builds): export NIXPACKS_* build-env into nixpacks process env (toolchain selection) ([bc0fb52](https://github.com/sislelabs/kuso/commit/bc0fb520c0e9e9bcadb27f4d7f89f635928059f5))
 
 ## [0.18.22] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): pass build-time env to nixpacks --env (toolchain keys read at plan time) ([2af5788](https://github.com/sislelabs/kuso/commit/2af57888e7ccbffc9d5c973acdd9228d28ecbda8))
+- Fix(builds): pass build-time env to nixpacks --env (toolchain keys read at plan time) ([927d87a](https://github.com/sislelabs/kuso/commit/927d87a9f42f99d3cc31d40ab0263d6bc5080489))
 
 ## [0.18.21] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): inject build-time env in the REAL renderer (buildcontroller, not the dead chart) ([62bc4fb](https://github.com/sislelabs/kuso/commit/62bc4fb47c2faadc23289bc1946d2c1e4852e76a))
+- Fix(builds): inject build-time env in the REAL renderer (buildcontroller, not the dead chart) ([fa28e2b](https://github.com/sislelabs/kuso/commit/fa28e2b00703dd8af89b632655900abd26c3ecf2))
 
 ## [0.18.20] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): validate build-env keys (command-injection hardening) ([c567636](https://github.com/sislelabs/kuso/commit/c567636efd7a8cc073d29c0034529b4624c8ba7f))
+- Fix(builds): validate build-env keys (command-injection hardening) ([e3236b5](https://github.com/sislelabs/kuso/commit/e3236b5bb3697effb451c57fdd573ad2f54cce19))
 
 ## [0.18.19] — 2026-06-04
 
 ### ✨ Features
-- Feat(builds): build-time env injection (resolve service env → bake into image) ([7b279a9](https://github.com/sislelabs/kuso/commit/7b279a9e095d5ae812c476925f3d69400ad83b92))
+- Feat(builds): build-time env injection (resolve service env → bake into image) ([27290cd](https://github.com/sislelabs/kuso/commit/27290cdcff7b7e62fc3ec98f38f2595274886d1d))
 
 ### 📝 Docs
-- Docs(migration): BLOCKER — kuso has no build-time env injection (3 Prisma/Next builds fail) ([c25f64a](https://github.com/sislelabs/kuso/commit/c25f64a1459e7994a91b1f4ee006d57edb6dd829))
-- Docs(migration): Phase 1 matrix + kuso.yml apply flow ([d6b0344](https://github.com/sislelabs/kuso/commit/d6b0344d9f4fb7761339344dc1cb92ce373a4857))
-- Docs(migration): Phase 0 pooler shipped+verified; log PVC-drift follow-up ([7563b51](https://github.com/sislelabs/kuso/commit/7563b517bd5377daa28db9d3a59caf2e99c109a7))
 
 ### 🧹 Chores
-- Chore: gitignore migration/ workdir (holds plaintext secrets) ([cf96bc4](https://github.com/sislelabs/kuso/commit/cf96bc4e3591fe92b8c67e620d01916be9ef449a))
+- Chore: gitignore migration/ workdir (holds plaintext secrets) ([3d5bf23](https://github.com/sislelabs/kuso/commit/3d5bf23074d430c00d0bba29b5bb626179ac8e5f))
 
 ## [0.18.17] — 2026-06-04
 
 ### ✨ Features
-- Feat(cluster-db): shared auth_query PgBouncer in front of the cluster Postgres ([6658273](https://github.com/sislelabs/kuso/commit/66582733cfee861c71579ab09a752f35387e0e53))
+- Feat(cluster-db): shared auth_query PgBouncer in front of the cluster Postgres ([a56b6d4](https://github.com/sislelabs/kuso/commit/a56b6d4b1a5414b9e5e3fa495f8c2e913ccd2d12))
 
 ## [0.18.16] — 2026-06-04
 
 ### ✨ Features
-- Feat(settings): unify cluster database + instance-addons into one page ([bbcdca2](https://github.com/sislelabs/kuso/commit/bbcdca2db828d8d8854ab4bb0f532fe45642717a))
+- Feat(settings): unify cluster database + instance-addons into one page ([9f4da38](https://github.com/sislelabs/kuso/commit/9f4da38d85bc787043684e738cf0e9ab2bd71f0a))
 
 ## [0.18.15] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(cluster-db): valid RFC-1123 name for the cluster PG addon + reserve kuso- prefix ([185bc66](https://github.com/sislelabs/kuso/commit/185bc66ec6b39a10877635c5fb53e1d605348368))
+- Fix(cluster-db): valid RFC-1123 name for the cluster PG addon + reserve kuso- prefix ([408f9ae](https://github.com/sislelabs/kuso/commit/408f9aeac472d9f74435a51f85a38c52a3ab2a33))
 
 ## [0.18.14] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(previews): wait for the env image before migrating (image-after-seed race) ([d3d37c9](https://github.com/sislelabs/kuso/commit/d3d37c90dfaa70f0a979ced1268850c1002759d3))
+- Fix(previews): wait for the env image before migrating (image-after-seed race) ([92aa16a](https://github.com/sislelabs/kuso/commit/92aa16ae3fb1a5417fabcecb69a1b73832fc2bc7))
 
 ## [0.18.13] — 2026-06-04
 
 ### 🐛 Bug Fixes
-- Fix(previews): dedupe redundant seed+migrate jobs per reopen ([3af1ff3](https://github.com/sislelabs/kuso/commit/3af1ff36ffc583a30c71dc8a791413a9562fdf1d))
+- Fix(previews): dedupe redundant seed+migrate jobs per reopen ([2dbe7d9](https://github.com/sislelabs/kuso/commit/2dbe7d9e22578115a06d3226bf1747073ee6db36))
 
 ## [0.18.12] — 2026-06-02
 
 ### 🐛 Bug Fixes
-- Fix(previews): rewrite in-cluster service DNS so preview frontend SSRs its OWN API ([37f3122](https://github.com/sislelabs/kuso/commit/37f312200e8a05a0e28f687f80d2550d19f278a0))
+- Fix(previews): rewrite in-cluster service DNS so preview frontend SSRs its OWN API ([e05ab8b](https://github.com/sislelabs/kuso/commit/e05ab8bc3fc64a7c28a5c173cac8f3da2773b8ee))
 
 ## [0.18.11] — 2026-06-02
 
 ### 🐛 Bug Fixes
-- Fix(previews): migrate Job must wait for the clone DB to accept connections ([749ae53](https://github.com/sislelabs/kuso/commit/749ae534c74bdac210961a914ae58f02fac61df2))
+- Fix(previews): migrate Job must wait for the clone DB to accept connections ([ec6680f](https://github.com/sislelabs/kuso/commit/ec6680f8f46b889cb790b1715ce85dc73075fd3a))
 
 ## [0.18.10] — 2026-06-02
 
 ### 🐛 Bug Fixes
-- Fix(previews): run migrations after the seed, not at build-promote ([93f8f67](https://github.com/sislelabs/kuso/commit/93f8f67d18c95e1cee75952fc2fdb46b2d15148a))
+- Fix(previews): run migrations after the seed, not at build-promote ([96e9856](https://github.com/sislelabs/kuso/commit/96e985631c06f7c22be73ac4664034114ed771b0))
 
 ### 📝 Docs
-- Docs(spec): preview migrate-after-seed — couple migration to the seed, not the build ([cc616d2](https://github.com/sislelabs/kuso/commit/cc616d23416e7305accd86daa23531f6add58dd8))
 
 ## [0.18.9] — 2026-06-02
 
 ### ✨ Features
-- Feat(previews): run service release hook against preview DB ([c539c1e](https://github.com/sislelabs/kuso/commit/c539c1ee81560942fb1f10e6ca173f59637dddd7))
+- Feat(previews): run service release hook against preview DB ([df2bd7c](https://github.com/sislelabs/kuso/commit/df2bd7cae2907a67a43a8e6af0956acbb0dac740))
 
 ### 🐛 Bug Fixes
-- Fix(canvas): show only the env's DB, not both shared + per-PR clone ([5bf93e3](https://github.com/sislelabs/kuso/commit/5bf93e36695e7b4846a161abbb7719c2a49522c2))
+- Fix(canvas): show only the env's DB, not both shared + per-PR clone ([d8aae62](https://github.com/sislelabs/kuso/commit/d8aae62db662ed0f9b7889f582daff183617b0b6))
 
 ### 📝 Docs
-- Docs(spec): preview release hook — run service release Job against preview DB ([6af8e83](https://github.com/sislelabs/kuso/commit/6af8e8308eaac00f39d0d80e74d5045b468995cb))
 
 ## [0.18.8] — 2026-06-02
 
 ### ✨ Features
-- Feat(ha): add spreadPolicy to kusoenvironments CRD schema + golden ([2621944](https://github.com/sislelabs/kuso/commit/2621944bf31b2594f87bb1aefd45539f2a6a420e))
+- Feat(ha): add spreadPolicy to kusoenvironments CRD schema + golden ([634087c](https://github.com/sislelabs/kuso/commit/634087cc7e73665e48e1fb2c9b9602a06b2be225))
 
 ### 🐛 Bug Fixes
-- Fix(preview): repoint DB secretKeyRef envVars (READ_URL) to clone DB ([9ee394c](https://github.com/sislelabs/kuso/commit/9ee394c6a847bb23313b593a875e048392cc0d39))
-- Fix(preview): seed job waits for Postgres readiness before dumping ([95d5beb](https://github.com/sislelabs/kuso/commit/95d5beb7746c70881d2939c09f1119ec0e1c279b))
-- Fix(autoscale): guarantee a CPU request so the HPA can actually scale ([a219895](https://github.com/sislelabs/kuso/commit/a219895c54cf7568a7461693067bb81171b65a99))
+- Fix(preview): repoint DB secretKeyRef envVars (READ_URL) to clone DB ([b5ae721](https://github.com/sislelabs/kuso/commit/b5ae7211e3f5d57764dcaaa2b3ffd8df101922c1))
+- Fix(preview): seed job waits for Postgres readiness before dumping ([fc0658f](https://github.com/sislelabs/kuso/commit/fc0658f68033f81a234836a71e2a2f710cb08c1b))
+- Fix(autoscale): guarantee a CPU request so the HPA can actually scale ([54c54e9](https://github.com/sislelabs/kuso/commit/54c54e9fe903d31b76631e693ebb00705717cec4))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.8 ship) ([a120803](https://github.com/sislelabs/kuso/commit/a120803f4901e50445ca6c2dd0ae330dbcb7f5a0))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.8 ship) ([d45cbc6](https://github.com/sislelabs/kuso/commit/d45cbc689dd1343c4fdff9b0288300fcf3463514))
 
 ## [0.18.7] — 2026-06-02
 
 ### ✨ Features
-- Feat(ha): resolve + stamp spreadPolicy from live node count ([0af23eb](https://github.com/sislelabs/kuso/commit/0af23ebeba5f069532b313476c8551587fe4fac6))
-- Feat(ha): spreadPolicy field + chart hard/soft topology spread ([119e53c](https://github.com/sislelabs/kuso/commit/119e53c9e4ec1d839efa0195bf8ba74d10390a70))
+- Feat(ha): resolve + stamp spreadPolicy from live node count ([d1dd329](https://github.com/sislelabs/kuso/commit/d1dd329769c2df4baaf6c03c01e21f0f9e2dc494))
+- Feat(ha): spreadPolicy field + chart hard/soft topology spread ([88660e0](https://github.com/sislelabs/kuso/commit/88660e05b20d483f6234b9e5d7d70483a0525163))
 
 ### 🐛 Bug Fixes
-- Fix(pkg-updates): reboot path left node cordoned (post-reboot Job re-run) ([d072e56](https://github.com/sislelabs/kuso/commit/d072e561c372491ebc9a09093d07ac6f33f21041))
+- Fix(pkg-updates): reboot path left node cordoned (post-reboot Job re-run) ([dd98641](https://github.com/sislelabs/kuso/commit/dd98641818f98d228d0f26b90641437b2d9b34b1))
 
 ### 📝 Docs
-- Docs(spec): guaranteed replica spread across nodes (HA) ([e74ae4b](https://github.com/sislelabs/kuso/commit/e74ae4b526125e58505d8d5bdddc519b262f689a))
 
 ### 🧪 Tests
-- Test(ha): chart-render assertions for spreadPolicy ([a2258de](https://github.com/sislelabs/kuso/commit/a2258deb4d294583a2baf116e040aabc846511d0))
+- Test(ha): chart-render assertions for spreadPolicy ([2d591b3](https://github.com/sislelabs/kuso/commit/2d591b3775269572b3ee907184931a6a8b0b2485))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.7 ship) ([2685176](https://github.com/sislelabs/kuso/commit/2685176bad6ca9d98068bf8dde47d9c6fa132370))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.7 ship) ([1634ce1](https://github.com/sislelabs/kuso/commit/1634ce14630e3a2172648e23a5990d1010a48adb))
 
 ## [0.18.6] — 2026-06-01
 
 ### Other
-- Feat(pkg-updates) phase 3+4: apply patches + reboot orchestration ([a6430aa](https://github.com/sislelabs/kuso/commit/a6430aa0a97bbc98aa6c1a50435f466cec8a9fe5))
-- Feat(pkg-updates) phase 2: advisory surface + notify ([e4ea1fd](https://github.com/sislelabs/kuso/commit/e4ea1fdfe4842ce30cb26fc8c6a079d5c6b4ae4b))
-- Feat(pkg-updates) phase 1: host package-update probe DaemonSet ([47d2baf](https://github.com/sislelabs/kuso/commit/47d2baf9fa65d1f8fb8580d1d2f4ce14538a1fa3))
+- Feat(pkg-updates) phase 3+4: apply patches + reboot orchestration ([869b685](https://github.com/sislelabs/kuso/commit/869b6850c6dcc6ba92eef536ff8b337ce7db46b9))
+- Feat(pkg-updates) phase 2: advisory surface + notify ([6ac9a2e](https://github.com/sislelabs/kuso/commit/6ac9a2e08290b0332f520a5f331ef8c20c8e7837))
+- Feat(pkg-updates) phase 1: host package-update probe DaemonSet ([e98187d](https://github.com/sislelabs/kuso/commit/e98187daa87254a73c374bcd49089e1f1eacd63e))
 
 ### 🐛 Bug Fixes
-- Fix(backuphealth): don't @here-page when backups were never configured ([edd17c8](https://github.com/sislelabs/kuso/commit/edd17c8ba385fe2ca8211224ccc951b3057ada78))
-- Fix(cron): http crons crashloop with CreateContainerConfigError ([3cdb1ec](https://github.com/sislelabs/kuso/commit/3cdb1ec4f6e399c1b13821a45947881d1671883c))
+- Fix(backuphealth): don't @here-page when backups were never configured ([e9b1fe3](https://github.com/sislelabs/kuso/commit/e9b1fe39d25f770beda68d4c466f3f6ae4553556))
+- Fix(cron): http crons crashloop with CreateContainerConfigError ([f621ece](https://github.com/sislelabs/kuso/commit/f621ece7a172ad81dfbba60d9f971d2b6de6b90e))
 
 ### 📝 Docs
-- Docs(spec): host package-update advisory + patch orchestration ([4d8ec48](https://github.com/sislelabs/kuso/commit/4d8ec489573bea460101f65d8da92866b5bd4a46))
+- Docs(spec): host package-update advisory + patch orchestration ([1c563ac](https://github.com/sislelabs/kuso/commit/1c563ac8bb910b0ed247ea4fa9abdb97a2d10340))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.6 ship) ([64c3815](https://github.com/sislelabs/kuso/commit/64c3815d8ce31bb1d0f9ef076cd993b983035755))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.6 ship) ([dacf419](https://github.com/sislelabs/kuso/commit/dacf4192cc9dd42bd4f9e0c62847664242817cf6))
 
 ## [0.18.5] — 2026-05-30
 
 ### 🐛 Bug Fixes
-- Fix(projects): card domain links to the base domain + add settings shortcut ([db84a2f](https://github.com/sislelabs/kuso/commit/db84a2f1aaa15318820ad6a8a8cb45fb3895ebef))
-- Fix(auth): don't log out the admin when they change a group they're in ([a982977](https://github.com/sislelabs/kuso/commit/a98297778d8f96afb5691e3bcea7f15e5a102331))
+- Fix(projects): card domain links to the base domain + add settings shortcut ([9b772fc](https://github.com/sislelabs/kuso/commit/9b772fc78dcf75bb606c99035343c0fbcece3ae3))
+- Fix(auth): don't log out the admin when they change a group they're in ([d9d1676](https://github.com/sislelabs/kuso/commit/d9d16764e79bb4002d650dc7ef3c8efb1d83ee32))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.5 ship) ([5e63f1d](https://github.com/sislelabs/kuso/commit/5e63f1df259f6bc3451e277ec92b6a7c5645816f))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.5 ship) ([deeffbc](https://github.com/sislelabs/kuso/commit/deeffbc265f741f5f8fc415528278637f44e41b9))
 
 ## [0.18.4] — 2026-05-30
 
 ### 🐛 Bug Fixes
-- Fix(access): click-to-add multi-select popovers for members + grants ([2861c18](https://github.com/sislelabs/kuso/commit/2861c185d04c41e924bf61dee6546065b341a5c8))
+- Fix(access): click-to-add multi-select popovers for members + grants ([6157e42](https://github.com/sislelabs/kuso/commit/6157e4231f0a2eab3cbd7c52d494094d25c55bc4))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.4 ship) ([e7e754b](https://github.com/sislelabs/kuso/commit/e7e754b642dce73e038036b66be15d6717265ded))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.4 ship) ([1af5976](https://github.com/sislelabs/kuso/commit/1af5976d7f9b4d1254261a31529ea7c68353c24f))
 
 ## [0.18.3] — 2026-05-30
 
 ### ✨ Features
-- Feat(groups): show + manage group members (roster, not blind add/remove) ([2694dc4](https://github.com/sislelabs/kuso/commit/2694dc4f04339b5fb3fb38a905ad309bb6a030f9))
-- Feat(users): admin can set a user's instance role from the Users page ([fedb1eb](https://github.com/sislelabs/kuso/commit/fedb1ebf2a935bc308e3e061026f4a4f2784e071))
+- Feat(groups): show + manage group members (roster, not blind add/remove) ([461c736](https://github.com/sislelabs/kuso/commit/461c736332bbc6271f1d75e63935e825b6069d9a))
+- Feat(users): admin can set a user's instance role from the Users page ([b2ea244](https://github.com/sislelabs/kuso/commit/b2ea244530e505c199d809037d8e180b6676ea85))
 
 ### 🐛 Bug Fixes
-- Fix(notifications): keep the Discord mention picker open on select ([ccc15f8](https://github.com/sislelabs/kuso/commit/ccc15f834ca907ecccba1bd0ad53065375399edf))
+- Fix(notifications): keep the Discord mention picker open on select ([20474d7](https://github.com/sislelabs/kuso/commit/20474d767b5633f3e938c9e2174024bb12ab7be6))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.3 ship) ([360e721](https://github.com/sislelabs/kuso/commit/360e7218e2ccd2c93ac74dac597f388f17be638e))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.3 ship) ([af0ca05](https://github.com/sislelabs/kuso/commit/af0ca055bb7e24c0bd96b9088ef7501bd786c65a))
 
 ## [0.18.2] — 2026-05-30
 
 ### 🐛 Bug Fixes
-- Fix(notifications): persist per-event Discord mention rules server-side ([b0e72d0](https://github.com/sislelabs/kuso/commit/b0e72d03940ed98f141646e325d1709355eab658))
+- Fix(notifications): persist per-event Discord mention rules server-side ([5884117](https://github.com/sislelabs/kuso/commit/5884117b7f87b8721ae3b8680a841906227481d9))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.2 ship) ([2d7f1a9](https://github.com/sislelabs/kuso/commit/2d7f1a911b91595327bf3744eeefb7b39c434761))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.2 ship) ([77996b1](https://github.com/sislelabs/kuso/commit/77996b19a9e818025219810468c3028e2269780d))
 
 ## [0.18.1] — 2026-05-30
 
 ### 🐛 Bug Fixes
-- Fix(db): drop carried-over indexes before recreating in LogLine partition migration ([146f16c](https://github.com/sislelabs/kuso/commit/146f16c1fc5a8030207fcaaab3753878bce98820))
-- Fix(notifications): persist explicit "none" Discord mention over @here default ([3208b14](https://github.com/sislelabs/kuso/commit/3208b14d916ebb071cb7091c0e3c8fd0b82ded61))
+- Fix(db): drop carried-over indexes before recreating in LogLine partition migration ([16c0b58](https://github.com/sislelabs/kuso/commit/16c0b58a71b85416dbf62d02975936ab8b40d6f1))
+- Fix(notifications): persist explicit "none" Discord mention over @here default ([350c2da](https://github.com/sislelabs/kuso/commit/350c2da685fe84fb30360a464953c068ccefbd95))
 
 ### 🔨 Refactors
-- Refactor: decouple served-app domain from the kuso.sislelabs.com literal ([04c3609](https://github.com/sislelabs/kuso/commit/04c3609d382b4f02b62adf8c5077446c72884977))
-- Refactor(db): purge SQLite dialect — native Postgres $N + ON CONFLICT ([a9561c0](https://github.com/sislelabs/kuso/commit/a9561c00a4285c35d8e222755d8e0a454a9ea41b))
+- Refactor: decouple served-app domain from the kuso.sislelabs.com literal ([fa89f12](https://github.com/sislelabs/kuso/commit/fa89f12ab9344a2ed2bf20510bf11ba18ff7ccc9))
+- Refactor(db): purge SQLite dialect — native Postgres $N + ON CONFLICT ([d892076](https://github.com/sislelabs/kuso/commit/d89207634ec89788dda3ed8474ba0804e4a0942a))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.1 ship) ([74c6ba9](https://github.com/sislelabs/kuso/commit/74c6ba9204e6d3b3677f950828a569f8460f43af))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.1 ship) ([538b1ad](https://github.com/sislelabs/kuso/commit/538b1ad19c393decc44891d79b7846138ab5a865))
 
 ## [0.18.0] — 2026-05-30
 
 ### Other
-- M3: latency histograms + schema-migration gauges on /metrics ([2ef8384](https://github.com/sislelabs/kuso/commit/2ef8384b1a553e3c12a4d8bcf9c845857691cb25))
-- M2: reconciler tests for the load-bearing untested paths ([4967bed](https://github.com/sislelabs/kuso/commit/4967bed39c91e820ad583aa9744b042e8a1d653e))
-- M1: versioned DB migrations (runner + first migration + ops surfacing) ([afe5eb2](https://github.com/sislelabs/kuso/commit/afe5eb294b240bd69875f576a6a21f86bbe81a49))
+- M3: latency histograms + schema-migration gauges on /metrics ([fcd087a](https://github.com/sislelabs/kuso/commit/fcd087ac17753733bd7e1fa4fb2891c3ab13ccf3))
+- M2: reconciler tests for the load-bearing untested paths ([b268882](https://github.com/sislelabs/kuso/commit/b2688829489bcedb461a9a595674c5a86d24f7cd))
+- M1: versioned DB migrations (runner + first migration + ops surfacing) ([6bcf29c](https://github.com/sislelabs/kuso/commit/6bcf29c6da257eee0cd3f75d3cc0ae5effc5177b))
 
 ### 🐛 Bug Fixes
-- Fix(web): project card — stack repo/domain rows + service-domain fallback + correct link ([7d39973](https://github.com/sislelabs/kuso/commit/7d39973bda814ab358693470b033031d2b06cd39))
+- Fix(web): project card — stack repo/domain rows + service-domain fallback + correct link ([8ddeeb4](https://github.com/sislelabs/kuso/commit/8ddeeb47fc241904df594bb1049695fa836a140d))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (pre-v0.18.0 ship) ([ec9e3d9](https://github.com/sislelabs/kuso/commit/ec9e3d905a7b781167079def9be376d489ecf2fd))
+- Chore: archive promoted CHANGELOG entries (pre-v0.18.0 ship) ([7507505](https://github.com/sislelabs/kuso/commit/75075058474652766042c1bbfc19c91e3e8f580c))
 
 ## [0.17.29] — 2026-05-30
 
 ### ✨ Features
-- Feat(previews): clone instance-pg addons into isolated per-PR databases (tier 3) ([63a816c](https://github.com/sislelabs/kuso/commit/63a816ccdb571440d4df6e0281eb83ae1f15e069))
-- Feat(addons): record + revert addon config revisions (tier 3) ([0b9b83e](https://github.com/sislelabs/kuso/commit/0b9b83eca67b7fbd851cfaf8170b95d4f35d4d6f))
-- Feat(services): per-service CPU/memory requests+limits (tier 3) ([ba9f535](https://github.com/sislelabs/kuso/commit/ba9f5352c3bf40227bd9114882a2b7a06c782ed9))
-- Feat(reliability): operator blind-spot signals — poller liveness, registry GC, webhook health (tier 2) ([0c780a9](https://github.com/sislelabs/kuso/commit/0c780a98ef2666f56da122e358ba19638c22d6a0))
-- Feat(reliability): surface control-plane backup health + addon-PVC orphan trail (tier 1) ([91ff76e](https://github.com/sislelabs/kuso/commit/91ff76ea6c7b7cda9f60b9185c5935564d0c89f4))
-- Feat(github): per-service repo routing + editable default repo + card fallback ([7b5d82f](https://github.com/sislelabs/kuso/commit/7b5d82f3f1964e786056f48c76d9cac2a91e952a))
-- Feat(web): make the project card's GitHub repo row clickable ([ed97870](https://github.com/sislelabs/kuso/commit/ed97870309d2fad5494669a4b21a02a24833bd3d))
+- Feat(previews): clone instance-pg addons into isolated per-PR databases (tier 3) ([ef48e29](https://github.com/sislelabs/kuso/commit/ef48e294449472e2ca2f3875b965fc49f5a274c2))
+- Feat(addons): record + revert addon config revisions (tier 3) ([f6b6923](https://github.com/sislelabs/kuso/commit/f6b6923416f1187aad495081ca4ff1194d18c3d9))
+- Feat(services): per-service CPU/memory requests+limits (tier 3) ([57061a3](https://github.com/sislelabs/kuso/commit/57061a3646b299267e206ca8dd884c0244c4cada))
+- Feat(reliability): operator blind-spot signals — poller liveness, registry GC, webhook health (tier 2) ([10aaa14](https://github.com/sislelabs/kuso/commit/10aaa1426aecd1f0666b26acfc0399a85ee552b0))
+- Feat(reliability): surface control-plane backup health + addon-PVC orphan trail (tier 1) ([ad56b95](https://github.com/sislelabs/kuso/commit/ad56b9537315e187593af899b2e32f6542309762))
+- Feat(github): per-service repo routing + editable default repo + card fallback ([1da9069](https://github.com/sislelabs/kuso/commit/1da90690fffe339b717dec06eb003e84adeef26b))
+- Feat(web): make the project card's GitHub repo row clickable ([5dc5318](https://github.com/sislelabs/kuso/commit/5dc531851d99a28d563502747008563382bb2645))
 
 ## [0.17.28] — 2026-05-30
 
 ### ✨ Features
-- Feat(builds): rollback window — keep last N images, prune older, records persist ([c3002ed](https://github.com/sislelabs/kuso/commit/c3002ed242fb46d5bdefd755060019c6be307bb6))
-- Feat(builds): archive build summaries so deployment history survives cleanup ([315535e](https://github.com/sislelabs/kuso/commit/315535ec49c8ead24f8caa849dfcb65a47a2e1f6))
-- Feat(web): role v2 UI — 3-role pickers, project access panel, env masking (phase 5) ([bc7f971](https://github.com/sislelabs/kuso/commit/bc7f9717107b943ec6294a2466df82a346047753))
-- Feat(authz): role v2 grant-management API (phase 4) ([1bcbbd0](https://github.com/sislelabs/kuso/commit/1bcbbd0ea87419b49a42c1d47cedbff5288b3e81))
-- Feat(authz): role v2 data model — ProjectGrant + user roles + migration (phase 2) ([09c5a55](https://github.com/sislelabs/kuso/commit/09c5a5577efe9bb4fa46c250a016a51588e210ee))
-- Feat(authz): role system v2 core — viewer/editor/admin (phase 1+3) ([eeb9f47](https://github.com/sislelabs/kuso/commit/eeb9f47ef49b34f2de7fb6c735bbcfc6be47a10f))
+- Feat(builds): rollback window — keep last N images, prune older, records persist ([dddf7f8](https://github.com/sislelabs/kuso/commit/dddf7f8f6ea0124f80bcabcf7b2a1c16813c652c))
+- Feat(builds): archive build summaries so deployment history survives cleanup ([1398f9c](https://github.com/sislelabs/kuso/commit/1398f9cf34f5e24e71b83bce80f6788f510ba8b9))
+- Feat(web): role v2 UI — 3-role pickers, project access panel, env masking (phase 5) ([2516e6c](https://github.com/sislelabs/kuso/commit/2516e6cd34af39569caece9a0d94568e4895386b))
+- Feat(authz): role v2 grant-management API (phase 4) ([fba6fba](https://github.com/sislelabs/kuso/commit/fba6fba506d07cf33abd64942eda816b2e97aab4))
+- Feat(authz): role v2 data model — ProjectGrant + user roles + migration (phase 2) ([bd5ea20](https://github.com/sislelabs/kuso/commit/bd5ea20a3a82059a7dfbdfbf2bdf2121a80034b7))
+- Feat(authz): role system v2 core — viewer/editor/admin (phase 1+3) ([85de7a6](https://github.com/sislelabs/kuso/commit/85de7a6c32b903352172ec01a0cff68e5064dbef))
 
 ### 🐛 Bug Fixes
-- Fix(authz): instance-addon picker gate — addons:write → authenticated ([8aa5d9b](https://github.com/sislelabs/kuso/commit/8aa5d9b216daab8bbe99456d3a9c99baec3787c0))
-- Fix(authz): close role-v2 client + stale-gate gaps from code review ([9e1fe6e](https://github.com/sislelabs/kuso/commit/9e1fe6e3d19463caba477065e827198318312e76))
+- Fix(authz): instance-addon picker gate — addons:write → authenticated ([41df890](https://github.com/sislelabs/kuso/commit/41df8906b345182a521187f0322429e7c914e3e2))
+- Fix(authz): close role-v2 client + stale-gate gaps from code review ([41e5e50](https://github.com/sislelabs/kuso/commit/41e5e50f42c71c5fdd76dfa164e17117a9093b1e))
 
 ### 📝 Docs
-- Docs(spec): role v2 — sql console + null-inherit clarifications ([181cf7d](https://github.com/sislelabs/kuso/commit/181cf7d543b5784be592eb16dba5703e97f9ddee))
-- Docs(spec): role system v2 design (viewer/editor/admin, hybrid grants) ([74edc97](https://github.com/sislelabs/kuso/commit/74edc9712c9ac28bae9ac54ff1c172e9ca3ac8ae))
 
 ## [0.17.27] — 2026-05-30
 
 ### ✨ Features
-- Feat(canvas): surface per-env custom domain on node + overlay URL ([9288cc8](https://github.com/sislelabs/kuso/commit/9288cc8a6c91201097cb0360b65cd730619951cb))
+- Feat(canvas): surface per-env custom domain on node + overlay URL ([a6786c9](https://github.com/sislelabs/kuso/commit/a6786c95b42473421912b87c981ab87b9ad6ebb8))
 
 ### 🐛 Bug Fixes
-- Fix(previews): seed Job DNS/db-name + cascade-delete on PR close ([2f2f042](https://github.com/sislelabs/kuso/commit/2f2f042144c682c5fe75b5124228fdf2d5a2cadf))
+- Fix(previews): seed Job DNS/db-name + cascade-delete on PR close ([7daced4](https://github.com/sislelabs/kuso/commit/7daced4f39651833469f3395738a1e3bc36a008f))
 
 ### 📝 Docs
-- Docs(skill): rewrite env/secrets handling + add domains/previews; full review ([403e184](https://github.com/sislelabs/kuso/commit/403e1849634e302620d2d0fef45678d6c46f9765))
+- Docs(skill): rewrite env/secrets handling + add domains/previews; full review ([d269b3d](https://github.com/sislelabs/kuso/commit/d269b3d9ad579e5f5b504dd0e8e546ed89feb057))
 
 ## [0.17.26] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(projects): base-domain change now rewrites env hosts (FQN→short bug) ([f023dbf](https://github.com/sislelabs/kuso/commit/f023dbf42ccb081f2747dff10777779c5a1e285f))
+- Fix(projects): base-domain change now rewrites env hosts (FQN→short bug) ([3c75ab0](https://github.com/sislelabs/kuso/commit/3c75ab0877d1dab3102db6104c6d2b5f47bd7e25))
 
 ## [0.17.25] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(previews): self-heal recreated preview env image + pin previews to 1 replica ([e260538](https://github.com/sislelabs/kuso/commit/e26053820c65a792402782ff7cf6780b0ca9b0bb))
+- Fix(previews): self-heal recreated preview env image + pin previews to 1 replica ([b48f125](https://github.com/sislelabs/kuso/commit/b48f1254c56168068b8774e4fcb3af137d74daee))
 
 ## [0.17.24] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(previews): stop addon over-mount into preview + production envs ([1085649](https://github.com/sislelabs/kuso/commit/1085649c68282cc0f9bcfc0f1c0ff97bf44d717a))
-- Fix(crd): add previews.baseDomain to KusoProject CRD schema ([2a6f03a](https://github.com/sislelabs/kuso/commit/2a6f03ab9b40cbb57d8011e8ea4ca6b4085fb4c3))
+- Fix(previews): stop addon over-mount into preview + production envs ([12736c1](https://github.com/sislelabs/kuso/commit/12736c1e63025f180a5fc15e928bbd50b9c6c702))
+- Fix(crd): add previews.baseDomain to KusoProject CRD schema ([05f4934](https://github.com/sislelabs/kuso/commit/05f49341e3be3001da5155db1e01186a1e1a8f4a))
 
 ## [0.17.23] — 2026-05-29
 
 ### ✨ Features
-- Feat(previews): custom preview base domain + fix preview-DB-clone password drift ([f85fc4c](https://github.com/sislelabs/kuso/commit/f85fc4c353ff00e0dcf4c0233df4cb59e4bb755c))
+- Feat(previews): custom preview base domain + fix preview-DB-clone password drift ([96c681d](https://github.com/sislelabs/kuso/commit/96c681de1b4690c262786882ff89bacbb703129f))
 
 ## [0.17.22] — 2026-05-29
 
 ### ✨ Features
-- Feat(env): per-env env-var overrides + fix AddEnvironment service-ref rescope ([148ae71](https://github.com/sislelabs/kuso/commit/148ae711ded25824e8ee6bbef1a5d0a31b58da79))
+- Feat(env): per-env env-var overrides + fix AddEnvironment service-ref rescope ([6b2511c](https://github.com/sislelabs/kuso/commit/6b2511c61f55e08fb24b0d65c454f00e824e1e4f))
 
 ### 🐛 Bug Fixes
-- Fix(rbac): grant kuso-server delete on PVCs so `project delete --purge-data` works ([4b42e12](https://github.com/sislelabs/kuso/commit/4b42e12f57795146f48ed5b6decd5b357cde3ab6))
+- Fix(rbac): grant kuso-server delete on PVCs so `project delete --purge-data` works ([491da28](https://github.com/sislelabs/kuso/commit/491da281d10c0b03ef1ecf57f9bdea9885a2ff98))
 
 ## [0.17.21] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(projects): use list+delete for project-scoped secret cleanup (no deletecollection RBAC) ([cc0f1b5](https://github.com/sislelabs/kuso/commit/cc0f1b5af305984feae20c58e97881b6be835b29))
+- Fix(projects): use list+delete for project-scoped secret cleanup (no deletecollection RBAC) ([d849874](https://github.com/sislelabs/kuso/commit/d849874c814f908868dd018d354fb280dd1ad092))
 
 ## [0.17.20] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix: env-unset data loss, ghcr tag pagination, updater image fallback, env-scoped domains CLI ([c255bdc](https://github.com/sislelabs/kuso/commit/c255bdcf430dedc1762a36a5cd1e117d457de6c8))
+- Fix: env-unset data loss, ghcr tag pagination, updater image fallback, env-scoped domains CLI ([9681b8c](https://github.com/sislelabs/kuso/commit/9681b8c4727362807f937b9454333073399df2a5))
 
 ## [0.17.19] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(domains): `kuso domains add` propagates to the production env (ingress + cert) ([4000a98](https://github.com/sislelabs/kuso/commit/4000a98fbd262a2282c82b207dfdafe132619e39))
+- Fix(domains): `kuso domains add` propagates to the production env (ingress + cert) ([6feb681](https://github.com/sislelabs/kuso/commit/6feb681d42828730628c3793dfed1641d07153cf))
 
 ## [0.17.17] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(projects): empty subscription persists + project delete cleans orphaned secrets ([0cbce7f](https://github.com/sislelabs/kuso/commit/0cbce7fbd49a42e69d629c1d66d370737c9cb515))
+- Fix(projects): empty subscription persists + project delete cleans orphaned secrets ([adf5106](https://github.com/sislelabs/kuso/commit/adf5106bda1597913ed4692402d606110fe6b7f4))
 
 ## [0.17.16] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(addons): stop perpetual helm-operator reconcile churn + gate release-hook promotion ([f86205b](https://github.com/sislelabs/kuso/commit/f86205b745f7474844660e2f2b11d3fcd799ca4f))
+- Fix(addons): stop perpetual helm-operator reconcile churn + gate release-hook promotion ([bedb111](https://github.com/sislelabs/kuso/commit/bedb1114efdb80b0d494aff532621b947780dc34))
 
 ## [0.17.15] — 2026-05-29
 
 ### Other
-- Revert(web): drop per-env Secrets section from Variables editor ([cae09b9](https://github.com/sislelabs/kuso/commit/cae09b91da6819f417fc956d6bd5737f8602c3c6))
+- Revert(web): drop per-env Secrets section from Variables editor ([fadcc05](https://github.com/sislelabs/kuso/commit/fadcc058c53daba09b9baa29f4f8f7fa121e472c))
 
 ## [0.17.14] — 2026-05-29
 
 ### ✨ Features
-- Feat(web): per-env secrets are editable; subscribed keys count as set ([efd1730](https://github.com/sislelabs/kuso/commit/efd173030d119d8082732b87d05cc0182fb4a3c1))
+- Feat(web): per-env secrets are editable; subscribed keys count as set ([e57a932](https://github.com/sislelabs/kuso/commit/e57a932a283b58869922d9152c2958fbc97737e9))
 
 ## [0.17.13] — 2026-05-29
 
 ### ✨ Features
-- Feat(web/server): show per-env secrets in Variables tab + Command propagation ([434611f](https://github.com/sislelabs/kuso/commit/434611f590eda4bef4e5bafedf6def7fb633c63e))
+- Feat(web/server): show per-env secrets in Variables tab + Command propagation ([94c7524](https://github.com/sislelabs/kuso/commit/94c7524ef0eac94ae469409e97eaa91ac9704c0c))
 
 ## [0.17.12] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(projects): purge-data must also sweep StatefulSet-generated PVCs ([e3239ba](https://github.com/sislelabs/kuso/commit/e3239bad89132470ed0cd8142327c356c3192c06))
+- Fix(projects): purge-data must also sweep StatefulSet-generated PVCs ([81b2986](https://github.com/sislelabs/kuso/commit/81b298651f748e345ee38c2b3440d51198e6b3e7))
 
 ## [0.17.11] — 2026-05-29
 
 ### ✨ Features
-- Feat(projects): kuso project delete --purge-data ([3da1299](https://github.com/sislelabs/kuso/commit/3da1299768ba29bd7f742c2593c6bb4f69706967))
+- Feat(projects): kuso project delete --purge-data ([e226f3b](https://github.com/sislelabs/kuso/commit/e226f3bd4e4cfd15e2d2a205dfbb9bbe63e7b2f9))
 
 ## [0.17.10] — 2026-05-29
 
 ### ✨ Features
-- Feat(cli): kuso service set --path / --branch ([4e2de50](https://github.com/sislelabs/kuso/commit/4e2de504cc06db5052b8049343b1236a467c3d04))
+- Feat(cli): kuso service set --path / --branch ([a6eeaa2](https://github.com/sislelabs/kuso/commit/a6eeaa22b021241776cf59435b65fb882c3e1835))
 
 ## [0.17.9] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(api): worker service creation drops FromService field ([ee53d4a](https://github.com/sislelabs/kuso/commit/ee53d4a9e49f622abeae13f7ef3dcbf6394d85ff))
+- Fix(api): worker service creation drops FromService field ([c2b889b](https://github.com/sislelabs/kuso/commit/c2b889be4beee9b9f31bd8d2f8f95fa3cb59f879))
 
 ## [0.17.8] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(previews): scope addons via canonical env label, not bespoke marker ([d651fec](https://github.com/sislelabs/kuso/commit/d651fecbce6a7c7bd2c059f260863870cc9461ca))
+- Fix(previews): scope addons via canonical env label, not bespoke marker ([a4d05f4](https://github.com/sislelabs/kuso/commit/a4d05f447b03c61985c5a59056357e9ed46499d7))
 
 ## [0.17.7] — 2026-05-29
 
 ### ✨ Features
-- Feat(cli): kuso run --follow; fix(previews): drop service-name guessing ([633ade5](https://github.com/sislelabs/kuso/commit/633ade51ab34879a9330721c358d3387801efb7a))
+- Feat(cli): kuso run --follow; fix(previews): drop service-name guessing ([f1c1a58](https://github.com/sislelabs/kuso/commit/f1c1a581f703a0d766cb4c3a2a93f483b77299aa))
 
 ## [0.17.6] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(previews): break addon-clone idempotency loop ([d070e4c](https://github.com/sislelabs/kuso/commit/d070e4caf75c6b9c88888fa72579407b94c89654))
+- Fix(previews): break addon-clone idempotency loop ([70fb9ad](https://github.com/sislelabs/kuso/commit/70fb9ad31fbe1c7fd21615e708def7739990c1f6))
 
 ## [0.17.5] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(previews): default per-PR Postgres clones to ON ([42dcc33](https://github.com/sislelabs/kuso/commit/42dcc333733296cec1ed2c42803d17604c873d0a))
+- Fix(previews): default per-PR Postgres clones to ON ([42a0e3a](https://github.com/sislelabs/kuso/commit/42a0e3a71444da70e95712f61a8c2bd52e1d6cc2))
 
 ## [0.17.4] — 2026-05-29
 
 ### 🐛 Bug Fixes
-- Fix(previews): clone per-env secrets w/ URL rewrite + enable per-PR DB ([793c8da](https://github.com/sislelabs/kuso/commit/793c8da624a6c85f5f93ed0fca5ab81bf0dc942b))
+- Fix(previews): clone per-env secrets w/ URL rewrite + enable per-PR DB ([539bdcb](https://github.com/sislelabs/kuso/commit/539bdcbabe0e2478683af3abd9b3a0cdb3b4e643))
 
 ## [0.17.3] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(canvas+redeploy): env-aware build labels and branch-correct redeploy ([76d518b](https://github.com/sislelabs/kuso/commit/76d518b2c848ffb021d0ab63d677671f9b1e7053))
+- Fix(canvas+redeploy): env-aware build labels and branch-correct redeploy ([43c18b6](https://github.com/sislelabs/kuso/commit/43c18b6564005620fcaf60242127cb71bedff97c))
 
 ## [0.17.2] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(previews): default baseEnv to production in legacy mode (B1 audit) ([fac5253](https://github.com/sislelabs/kuso/commit/fac5253407d7b516b92a20cbfe14914460aaad0a))
+- Fix(previews): default baseEnv to production in legacy mode (B1 audit) ([784226b](https://github.com/sislelabs/kuso/commit/784226b0c3bbb67e65d21b8f4791507fc1482011))
 
 ## [0.17.1] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(v0.17.1): secrets locking, missing-key warnings, env-var cascade tests ([81a0693](https://github.com/sislelabs/kuso/commit/81a069355a3971ddd3db3775ad2039694add538e))
-- Fix(v0.17.0 audit): subscription wiring, env-scoped refs, canvas accuracy ([97d3d82](https://github.com/sislelabs/kuso/commit/97d3d82de24916130a0aea0074a30d3d1106da07))
-- Fix(rollback): env-scoped rollback (B1.1) ([d7272dc](https://github.com/sislelabs/kuso/commit/d7272dc3ab4cb3ae6a7a51fbe0ae87fe1a664bbc))
+- Fix(v0.17.1): secrets locking, missing-key warnings, env-var cascade tests ([2151312](https://github.com/sislelabs/kuso/commit/21513122d4d075ce7c8e0f5907c0768ce53a3ba1))
+- Fix(v0.17.0 audit): subscription wiring, env-scoped refs, canvas accuracy ([6914365](https://github.com/sislelabs/kuso/commit/691436523909ae70be819ef8641c694b19a9df0f))
+- Fix(rollback): env-scoped rollback (B1.1) ([edb1556](https://github.com/sislelabs/kuso/commit/edb1556fc001276fb12439ce56d9461d43d1e3b7))
 
 ## [0.17.0] — 2026-05-28
 
 ### ✨ Features
-- Feat(previews): reviewer page + seed Job + PR-comment integration ([7780126](https://github.com/sislelabs/kuso/commit/7780126d2c080be7b7e69a1bb78bc5b01efe9014))
-- Feat(previews): trigger gating + env-var inheritance from base env ([7f0c83b](https://github.com/sislelabs/kuso/commit/7f0c83ba63219d014b78155c35bfd4f005d4f478))
+- Feat(previews): reviewer page + seed Job + PR-comment integration ([13be447](https://github.com/sislelabs/kuso/commit/13be447da2bdde055371fac3ba4923bd3ac19d4f))
+- Feat(previews): trigger gating + env-var inheritance from base env ([66df21c](https://github.com/sislelabs/kuso/commit/66df21c33b5ff24e3f25b0a1282c774ce74c99f3))
 
 ### 🐛 Bug Fixes
-- Fix(previews/web): hash-route reviewer page so kuso/web static-export builds ([8d4b146](https://github.com/sislelabs/kuso/commit/8d4b1465a10c4c207bd174e04e1f2ccb44a36527))
+- Fix(previews/web): hash-route reviewer page so kuso/web static-export builds ([59786f7](https://github.com/sislelabs/kuso/commit/59786f7fb42b7ea0a282409ac0f1da61f7b0f11c))
 
 ## [0.16.27] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(propagate): drop env's shared-secret refs when a per-env override exists ([1d75716](https://github.com/sislelabs/kuso/commit/1d757164fd80ae9937c38e99b799746469f7e9ce))
+- Fix(propagate): drop env's shared-secret refs when a per-env override exists ([a8ac262](https://github.com/sislelabs/kuso/commit/a8ac262c66d68ff13529db8a10fc63ec595318df))
 
 ## [0.16.26] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(propagate): per-env Secret overrides win over subscribed shared keys ([0243cd9](https://github.com/sislelabs/kuso/commit/0243cd99ba42f9c8f7397043a4d4e2de11c2f39a))
+- Fix(propagate): per-env Secret overrides win over subscribed shared keys ([e1ff89c](https://github.com/sislelabs/kuso/commit/e1ff89c7ec6ab738964feea810d1e94fd2aaa240))
 
 ## [0.16.25] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(canvas): infer service→service edges from URL-named env keys ([f9ef9b1](https://github.com/sislelabs/kuso/commit/f9ef9b153396b19b84a92a0bc1bf31b9691f75e3))
+- Fix(canvas): infer service→service edges from URL-named env keys ([4e99822](https://github.com/sislelabs/kuso/commit/4e998221a1ecd592709ecc52066b2d11c49f0c48))
 
 ## [0.16.24] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(subscribed-addons): respect project prefix on conn-secret allow-list ([3f628e7](https://github.com/sislelabs/kuso/commit/3f628e73a1ace7c47fed83eb2438dc4813152089))
+- Fix(subscribed-addons): respect project prefix on conn-secret allow-list ([130d50d](https://github.com/sislelabs/kuso/commit/130d50dcf5ac81191ba6eeb05f27d6e6ab86fcc8))
 
 ## [0.16.23] — 2026-05-28
 
 ### ✨ Features
-- Feat: per-service addon-mount subscription (auto-migrate from legacy) ([89525af](https://github.com/sislelabs/kuso/commit/89525af747589259692fb8e48485db48b16199a8))
+- Feat: per-service addon-mount subscription (auto-migrate from legacy) ([82cde92](https://github.com/sislelabs/kuso/commit/82cde921ee51850cf3d36ecd108714450c1a4506))
 
 ## [0.16.22] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(propagate): drop leftover shared-secret refs when unsubscribing ([9feb0d3](https://github.com/sislelabs/kuso/commit/9feb0d3ef52a7c8952a1c40a0d92ce29ab6e6556))
+- Fix(propagate): drop leftover shared-secret refs when unsubscribing ([6ed8bda](https://github.com/sislelabs/kuso/commit/6ed8bda9f65ddb01b21dc1d44ca822e2b8b7d646))
 
 ## [0.16.21] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(ui): projects list sorted alphabetically by name ([6429c95](https://github.com/sislelabs/kuso/commit/6429c9556bd88ccd2080c924d641cc5ff27528ed))
+- Fix(ui): projects list sorted alphabetically by name ([82f7042](https://github.com/sislelabs/kuso/commit/82f7042e2df97f3210d99104747d09fb92882a03))
 
 ## [0.16.20] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(overlay): use env label to match env CR — staging tab no longer shows production URL ([497dcd9](https://github.com/sislelabs/kuso/commit/497dcd92edc3a9078480b8424086c52bc45123dd))
+- Fix(overlay): use env label to match env CR — staging tab no longer shows production URL ([00760e5](https://github.com/sislelabs/kuso/commit/00760e528ff4ff141998a96699d044827a1fcaf7))
 
 ## [0.16.19] — 2026-05-28
 
 ### ✨ Features
-- Feat: per-env custom domains (server-side) + fix auto-host for user baseDomain ([83af977](https://github.com/sislelabs/kuso/commit/83af977e63a611bb8482c9f6633663706adc2d0b))
+- Feat: per-env custom domains (server-side) + fix auto-host for user baseDomain ([25b54bf](https://github.com/sislelabs/kuso/commit/25b54bf5105cee01227e634acfe840e07f95e9dc))
 
 ### 🐛 Bug Fixes
-- Fix(ui): NetworkingSection binds to env-scoped custom domains ([a7da957](https://github.com/sislelabs/kuso/commit/a7da957ea83f4739ce4119fa6506c140e2d55a33))
+- Fix(ui): NetworkingSection binds to env-scoped custom domains ([d1eb1e8](https://github.com/sislelabs/kuso/commit/d1eb1e8d2e354b607f29bd66e3abfcd0898f4e29))
 
 ## [0.16.18] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix: always-visible canvas footer, per-env auto-domain, drift superset, eye-toggle dirty ([f0b5e91](https://github.com/sislelabs/kuso/commit/f0b5e917b9e32d9b4c34123b8f0222123e85983c))
+- Fix: always-visible canvas footer, per-env auto-domain, drift superset, eye-toggle dirty ([578a3b5](https://github.com/sislelabs/kuso/commit/578a3b5140bf5b91b671d5e4634b713f008ae335))
 
 ## [0.16.17] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(propagate/canvas): preserve shadow overrides; canvas prefers production env ([19eba22](https://github.com/sislelabs/kuso/commit/19eba225a509a0c7fa12b7f05681a8aac6c9305e))
+- Fix(propagate/canvas): preserve shadow overrides; canvas prefers production env ([3767ce7](https://github.com/sislelabs/kuso/commit/3767ce797c99261d75d28a24722c7a7bbcdb6d44))
 
 ## [0.16.16] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(propagate): preserve per-env envVar overrides; fix overlay URL ([3a041ae](https://github.com/sislelabs/kuso/commit/3a041ae4250ebd000798e5a016135d6171da575d))
-- Fix(crd): allow project-shared/instance-shared secrets in valueFrom.secretKeyRef ([fae6355](https://github.com/sislelabs/kuso/commit/fae635578bc6983b188c8317c8272493f6cede3e))
+- Fix(propagate): preserve per-env envVar overrides; fix overlay URL ([d4dddb7](https://github.com/sislelabs/kuso/commit/d4dddb76f2be0dcca9254d50b485662354aeb41b))
+- Fix(crd): allow project-shared/instance-shared secrets in valueFrom.secretKeyRef ([1c7671a](https://github.com/sislelabs/kuso/commit/1c7671a693915875b6f50cacebebf1cfb0ae5f6d))
 
 ## [0.16.15] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(kube): bump default QPS/burst — propagation was rate-limited to 0 ([97ac356](https://github.com/sislelabs/kuso/commit/97ac3564a90ef9956ae1c8b1734500acecd11b16))
+- Fix(kube): bump default QPS/burst — propagation was rate-limited to 0 ([1ed0917](https://github.com/sislelabs/kuso/commit/1ed0917d4b0d3fdfe0bcdb16e8d4c2f6d455e0f8))
 
 ## [0.16.14] — 2026-05-28
 
 ### Other
-- Debug: log env-propagation walk + per-env outcome ([04abfe5](https://github.com/sislelabs/kuso/commit/04abfe5a21e4972ef4e7171e8c6b3e033fe4ecff))
+- Debug: log env-propagation walk + per-env outcome ([2e938d4](https://github.com/sislelabs/kuso/commit/2e938d485e88698e634e0a2fc5cca0939c5e97d5))
 
 ## [0.16.13] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(ui): chip toggle silently no-op'd — api() double-stringified the body ([5107577](https://github.com/sislelabs/kuso/commit/5107577e8431904a741682a0ce5ae5c20819c15f))
+- Fix(ui): chip toggle silently no-op'd — api() double-stringified the body ([2f8363e](https://github.com/sislelabs/kuso/commit/2f8363ece124c0c44f323e06a3e6fb6c7a3fa05c))
 
 ## [0.16.12] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(migration): use short service name for GetService/lockService ([8395600](https://github.com/sislelabs/kuso/commit/839560036cccf4eaa46aab58c4c6ee8087a3835b))
+- Fix(migration): use short service name for GetService/lockService ([fe8966c](https://github.com/sislelabs/kuso/commit/fe8966c446c5936ae53c229b7f38d99b055d5ff1))
 
 ## [0.16.11] — 2026-05-28
 
 ### ✨ Features
-- Feat: remove legacy mode for shared-secret subscription; auto-migrate on startup ([ab48328](https://github.com/sislelabs/kuso/commit/ab48328f9f2146a959fd8eb897ff3b9df7196717))
+- Feat: remove legacy mode for shared-secret subscription; auto-migrate on startup ([7b688c3](https://github.com/sislelabs/kuso/commit/7b688c36f2e73cf2a3f46b26e51bf0d55c341f4f))
 
 ## [0.16.10] — 2026-05-28
 
 ### ✨ Features
-- Feat: per-service opt-in subscription for project + instance shared secrets ([f30f9fa](https://github.com/sislelabs/kuso/commit/f30f9fa3074ae83241e320269d7a2cff88239559))
-- Feat(crd): KusoService.spec.sharedEnvKeys + Env mirror (no behavior change yet) ([a9c45a2](https://github.com/sislelabs/kuso/commit/a9c45a2995379cc64b54d5a224edac135e7a04b1))
+- Feat: per-service opt-in subscription for project + instance shared secrets ([2f9c84c](https://github.com/sislelabs/kuso/commit/2f9c84c0b9d7531ed1235320170f6b1a4f9a4f19))
+- Feat(crd): KusoService.spec.sharedEnvKeys + Env mirror (no behavior change yet) ([a0addd5](https://github.com/sislelabs/kuso/commit/a0addd57d8556bf6e51a2545235e51bb0a28f9fa))
 
 ### 🐛 Bug Fixes
-- Fix(ui): non-prod banner padding + canvas stops drawing implicit addon edges ([7db78f6](https://github.com/sislelabs/kuso/commit/7db78f6d0a52b7f1313589c021c3f3259aa3e481))
+- Fix(ui): non-prod banner padding + canvas stops drawing implicit addon edges ([5245d19](https://github.com/sislelabs/kuso/commit/5245d194e99269b83b2cdda61b2f4ba2b755ac59))
 
 ## [0.16.9] — 2026-05-28
 
 ### ✨ Features
-- Feat(addon): opt-in WebUI proxy + dashboard chip for mailpit/nats consoles ([9ffdb3c](https://github.com/sislelabs/kuso/commit/9ffdb3c869dce20633f0f94dd4c6005be8922a16))
+- Feat(addon): opt-in WebUI proxy + dashboard chip for mailpit/nats consoles ([d3b6938](https://github.com/sislelabs/kuso/commit/d3b6938596622636e0eaefcc560e0d8ee1a09e21))
 
 ### 🐛 Bug Fixes
-- Fix(cron): use curlimages/curl for kind=http probes (was missing curl) ([9720d0e](https://github.com/sislelabs/kuso/commit/9720d0ed91c73e926a58c603c5773a263501c131))
+- Fix(cron): use curlimages/curl for kind=http probes (was missing curl) ([7006fa6](https://github.com/sislelabs/kuso/commit/7006fa6543f807a49be93c9744b7c9240af9c4ea))
 
 ### 📝 Docs
-- Docs: clarify per-env override path for build-time-inlined frontend envs ([80ee524](https://github.com/sislelabs/kuso/commit/80ee52450f62a25d545e7b764a7a8f6691b7199a))
-- Docs: how to handle NEXT_PUBLIC_* (build-time-inlined) frontend envs ([b9a4d56](https://github.com/sislelabs/kuso/commit/b9a4d56d663fcf154aaccb2c757e2c0626caba19))
+- Docs: clarify per-env override path for build-time-inlined frontend envs ([ca8113d](https://github.com/sislelabs/kuso/commit/ca8113d226ce916a4ff25addc6ed44bf257e20b9))
+- Docs: how to handle NEXT_PUBLIC_* (build-time-inlined) frontend envs ([c5eb0e9](https://github.com/sislelabs/kuso/commit/c5eb0e9e6ff44397f7f985a40b9cbd5fcf6b84cb))
 
 ## [0.16.8] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix: prevent worker ingresses + bound rollout history ([b698dbd](https://github.com/sislelabs/kuso/commit/b698dbdc29acc4580d26e2b0dac6725231a62ca1))
+- Fix: prevent worker ingresses + bound rollout history ([d698e5b](https://github.com/sislelabs/kuso/commit/d698e5b737d2ede321f9d0b1514d390ff1f28574))
 
 ## [0.16.7] — 2026-05-28
 
 ### 🐛 Bug Fixes
-- Fix(install): bump fs.inotify limits to avoid silent pod failures ([05d2676](https://github.com/sislelabs/kuso/commit/05d267664a93f52d9ef5ae2425925ec60cb35f5f))
+- Fix(install): bump fs.inotify limits to avoid silent pod failures ([f6d0656](https://github.com/sislelabs/kuso/commit/f6d06568ced20e791adf7883a18521f70b48164e))
 
 ## [0.16.6] — 2026-05-27
 
 ### 🐛 Bug Fixes
-- Fix(env): custom envs get own hosts; chart prunes stale tlsHosts (#5) ([9bf320f](https://github.com/sislelabs/kuso/commit/9bf320f210fb6abfab32a6654a7101ef3c7fed7c))
+- Fix(env): custom envs get own hosts; chart prunes stale tlsHosts (#5) ([932d4b9](https://github.com/sislelabs/kuso/commit/932d4b9b976c7887efd05ae422f9bc5fc8d8219c))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (from v0.16.5 ship) ([98cfb8a](https://github.com/sislelabs/kuso/commit/98cfb8aa64264520586f0ffae339d5a96848bc8d))
+- Chore: archive promoted CHANGELOG entries (from v0.16.5 ship) ([9864879](https://github.com/sislelabs/kuso/commit/9864879c3bc66269efc39f010ac8cbd11006973e))
 
 ## [0.16.5] — 2026-05-27
 
 ### 🐛 Bug Fixes
-- Fix(web): project-shared addons render under every env tab (#4) ([25a79cb](https://github.com/sislelabs/kuso/commit/25a79cb2ec300107e6e0513ef5909a1b983073af))
+- Fix(web): project-shared addons render under every env tab (#4) ([1987363](https://github.com/sislelabs/kuso/commit/198736308de7413a47b0900416dd79af8c5e9ee6))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (from v0.16.4 ship) ([3b2e93e](https://github.com/sislelabs/kuso/commit/3b2e93ee1d83a87de6a48e019532373bd48bca18))
+- Chore: archive promoted CHANGELOG entries (from v0.16.4 ship) ([9aff33e](https://github.com/sislelabs/kuso/commit/9aff33eccafb7e566065de8573ea239544f2140a))
 
 ## [0.16.4] — 2026-05-27
 
 ### 🐛 Bug Fixes
-- Fix: node-bootstrap and addon defaults — TLS pg, NATS auth, worker fromService (#3) ([065a0ca](https://github.com/sislelabs/kuso/commit/065a0ca487cf1e9da59da704319dc3dbdf144a21))
+- Fix: node-bootstrap and addon defaults — TLS pg, NATS auth, worker fromService (#3) ([c0e8dd6](https://github.com/sislelabs/kuso/commit/c0e8dd673e1b1e45d23118d8e541b223959a34c0))
 
 ## [0.16.3] — 2026-05-27
 
 ### 🐛 Bug Fixes
-- Fix(crd): add 'image' to KusoService.spec.runtime enum ([f35dfca](https://github.com/sislelabs/kuso/commit/f35dfcae41bc66e070b1551f2774c47dad9bd21b))
+- Fix(crd): add 'image' to KusoService.spec.runtime enum ([1598c94](https://github.com/sislelabs/kuso/commit/1598c9422b80f56b799098602ef7294d0f6d0562))
 
 ### 📝 Docs
-- Docs(skill): refresh kuso skill for v0.16.x ([807cc15](https://github.com/sislelabs/kuso/commit/807cc1521d61239c94f0cc135cde126a0880c999))
+- Docs(skill): refresh kuso skill for v0.16.x ([333baa0](https://github.com/sislelabs/kuso/commit/333baa0fa033f7d2f85de565d6db1809821743ff))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries ([9b72e47](https://github.com/sislelabs/kuso/commit/9b72e47e88a5bb264ab75960d9c935173eb6f1b9))
+- Chore: archive promoted CHANGELOG entries ([0b1a64c](https://github.com/sislelabs/kuso/commit/0b1a64cc6a63ebffe4c2039d786ff0ce756aaf8f))
 
 ## [0.16.2] — 2026-05-27
 
 ### 🐛 Bug Fixes
-- Fix(env): KusoEnvironmentSpec.ReplicaCount is *int — same omitempty bug ([8ca0bb5](https://github.com/sislelabs/kuso/commit/8ca0bb5df41dfeb4ec3e97c76bd6e39c6d9b6326))
+- Fix(env): KusoEnvironmentSpec.ReplicaCount is *int — same omitempty bug ([73da9e8](https://github.com/sislelabs/kuso/commit/73da9e84b5dda5829c245302c80250a7de16863d))
 
 ## [0.16.1] — 2026-05-27
 
 ### 🐛 Bug Fixes
-- Fix(scale): KusoScaleSpec.Min is *int — omitempty was dropping min=0 ([2eb6771](https://github.com/sislelabs/kuso/commit/2eb6771c2e1152b5e6275cf210572d8f3f73bb2e))
+- Fix(scale): KusoScaleSpec.Min is *int — omitempty was dropping min=0 ([8707ca4](https://github.com/sislelabs/kuso/commit/8707ca4e7f5fc91dfdea704598cb8ec5cc99514c))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries ([e1aa859](https://github.com/sislelabs/kuso/commit/e1aa8599b61c296f12c16dd349b5f9f17c73f470))
+- Chore: archive promoted CHANGELOG entries ([f1d65cc](https://github.com/sislelabs/kuso/commit/f1d65ccc6694f892f75d69415aabf7a22ad0c407))
 
 ## [0.16.0] — 2026-05-27
 
 ### ✨ Features
-- Feat(crons): cronwatch.Watcher dispatches per-cron onFailure webhook ([7987d95](https://github.com/sislelabs/kuso/commit/7987d9596b302db4b70cc94dfcb9a27c10c9d92c))
-- Feat(sleep): wakeOn.excludePaths keeps callback paths warm ([1dc06f7](https://github.com/sislelabs/kuso/commit/1dc06f7ed293e1c26b5716dce9bea32adaca809c))
-- Feat(backups): external Postgres backup branch (PlanetScale / Neon / RDS) ([b55f388](https://github.com/sislelabs/kuso/commit/b55f388fdb00e785826239dc04d7dca2ac209e3b))
-- Feat(release): KusoService.spec.release.command — Heroku-style hook ([ac30b83](https://github.com/sislelabs/kuso/commit/ac30b83ab4720baddec9da8cc664f70bbb7a8e97))
-- Feat(addons): NATS JetStream HA — 3-replica clustered StatefulSet ([4bb6052](https://github.com/sislelabs/kuso/commit/4bb605282804c55e5000ac340002e5db5ac98e4e))
-- Feat(addons): Redis + S3/MinIO scheduled backups to cluster S3 ([42dbf75](https://github.com/sislelabs/kuso/commit/42dbf75610fc23f649de9bd1b8ff6402eb68e0fa))
-- Feat(crons): KusoCron.spec.onFailure CRD field (webhook + HMAC) ([0bbc670](https://github.com/sislelabs/kuso/commit/0bbc670d30a2642a6cf754968d78013e8244e51d))
+- Feat(crons): cronwatch.Watcher dispatches per-cron onFailure webhook ([f717734](https://github.com/sislelabs/kuso/commit/f7177340bb1178bb0170b83b0d440902cd287be9))
+- Feat(sleep): wakeOn.excludePaths keeps callback paths warm ([b624077](https://github.com/sislelabs/kuso/commit/b6240771879a33c324985c84b66f950126c02e25))
+- Feat(backups): external Postgres backup branch (PlanetScale / Neon / RDS) ([22a6e90](https://github.com/sislelabs/kuso/commit/22a6e90216d70280ea24921544194045294e0770))
+- Feat(release): KusoService.spec.release.command — Heroku-style hook ([69fd2d3](https://github.com/sislelabs/kuso/commit/69fd2d3a887cfb0529398a3913b900500b0538ff))
+- Feat(addons): NATS JetStream HA — 3-replica clustered StatefulSet ([cc856c2](https://github.com/sislelabs/kuso/commit/cc856c23596685b1c82f557c5ea7cf9cc6066010))
+- Feat(addons): Redis + S3/MinIO scheduled backups to cluster S3 ([d404601](https://github.com/sislelabs/kuso/commit/d4046018f6d3c38b4e04816acc7863297395d58d))
+- Feat(crons): KusoCron.spec.onFailure CRD field (webhook + HMAC) ([079dad2](https://github.com/sislelabs/kuso/commit/079dad24a0947a557b901e39fe763aa8a4149882))
 
 ### 📝 Docs
-- Docs(specs): release hooks, wildcard certs, Loki log-sink designs ([f32561f](https://github.com/sislelabs/kuso/commit/f32561fb25670e172d03acd6e3aa8e44fd2f7ae2))
-- Docs(sleep): warn against enabling sleep on webhook/callback services ([31729ae](https://github.com/sislelabs/kuso/commit/31729ae35910b783c405b1036f46a92811be316e))
+- Docs(sleep): warn against enabling sleep on webhook/callback services ([05bfdee](https://github.com/sislelabs/kuso/commit/05bfdee25c6b4640d61c2ab8782c50cd585eec87))
 
 ### 🧹 Chores
-- Chore: archive promoted CHANGELOG entries (v0.9.42-v0.9.47) ([6e5db69](https://github.com/sislelabs/kuso/commit/6e5db69406a953bcfd6ee82fc7a3cf84883234d3))
+- Chore: archive promoted CHANGELOG entries (v0.9.42-v0.9.47) ([763c1e6](https://github.com/sislelabs/kuso/commit/763c1e64a50e366d39f34318d2ecf5fea88a3269))
 
 ## [0.14.1] — 2026-05-23
 
 ### ✨ Features
-- Feat(canvas): add cron / run command entries to service right-click menu ([e9a0c7e](https://github.com/sislelabs/kuso/commit/e9a0c7e34edc3b5d08fb94475178a90223e98676))
+- Feat(canvas): add cron / run command entries to service right-click menu ([ca6efc0](https://github.com/sislelabs/kuso/commit/ca6efc008693b2146975880c510d9effc3d1e86a))
 
 ## [0.14.0] — 2026-05-23
 
 ### ✨ Features
-- Feat(env): unit C — ref-picker type-ahead + first-deploy coachmark ([38130ea](https://github.com/sislelabs/kuso/commit/38130ea25d7249568c14e77ea2cd196651859515))
-- Feat(overlay): unit B — data-driven Crons/Runs tab visibility ([ab77080](https://github.com/sislelabs/kuso/commit/ab77080fae32806d5ba957c32e1e4f88a6840961))
-- Feat(failures): unit A — server-side failure classifier + bell deep-links ([edebde1](https://github.com/sislelabs/kuso/commit/edebde193ae568f38691960fb8b6bbda6d129973))
+- Feat(env): unit C — ref-picker type-ahead + first-deploy coachmark ([4756ce1](https://github.com/sislelabs/kuso/commit/4756ce1c88b54f8edca44c43d4d63c4ed8ea9c51))
+- Feat(overlay): unit B — data-driven Crons/Runs tab visibility ([6a0505a](https://github.com/sislelabs/kuso/commit/6a0505a86ea3976b3bd4cbe6c48dfada0ca803df))
+- Feat(failures): unit A — server-side failure classifier + bell deep-links ([d0470e3](https://github.com/sislelabs/kuso/commit/d0470e37c07d585ed3c832f0de6e3a4dd41ef667))
 
 ### 📝 Docs
-- Docs: spec for UX deep-dive top-5 fix bundle ([a859fdc](https://github.com/sislelabs/kuso/commit/a859fdceea1bf2924368df1730787f6582d6d601))
+- Docs: spec for UX deep-dive top-5 fix bundle ([8739eb2](https://github.com/sislelabs/kuso/commit/8739eb2ebbc76713ae83dd3ff7e009106264147b))
 
 ## [0.13.18] — 2026-05-23
 
 ### ✨ Features
-- Feat(web): surface public-TCP state on the addon Connection card ([51f5d26](https://github.com/sislelabs/kuso/commit/51f5d2656a6881da2c0eafb120574a1f6a4d9c37))
+- Feat(web): surface public-TCP state on the addon Connection card ([eb573c6](https://github.com/sislelabs/kuso/commit/eb573c62e915235bd8f2a1840864b2e7033e3789))
 
 ## [0.13.17] — 2026-05-23
 
 ### ✨ Features
-- Feat(web): UI toggle for the addon Public TCP endpoint ([b3f368d](https://github.com/sislelabs/kuso/commit/b3f368d0a949ef075bb31d935ec2ab4286ed0a75))
+- Feat(web): UI toggle for the addon Public TCP endpoint ([05eaf3b](https://github.com/sislelabs/kuso/commit/05eaf3b12ec5c92509087e82ede91d6d33264bdf))
 
 ## [0.13.16] — 2026-05-23
 
 ### ✨ Features
-- Feat(addons): opt-in public TCP endpoint (admin-gated) ([8e5a858](https://github.com/sislelabs/kuso/commit/8e5a858708e18a8a7e78f12f72ff78e788cdfad8))
-- Feat: kuso db port-forward / db connect — local tunnels to addons ([61405c8](https://github.com/sislelabs/kuso/commit/61405c8aad8f46a594ad157bde972825275c48c9))
+- Feat(addons): opt-in public TCP endpoint (admin-gated) ([5bee789](https://github.com/sislelabs/kuso/commit/5bee7890505e158c5d727f60007b8727eea671ca))
+- Feat: kuso db port-forward / db connect — local tunnels to addons ([fb2ee8d](https://github.com/sislelabs/kuso/commit/fb2ee8dc174d7cd26d7fbb49aa9166f78af99010))
 
 ## [0.13.14] — 2026-05-21
 
 ### 🐛 Bug Fixes
-- Fix(addons): addon-add wires conn secret into existing services (closes watch-cache race) ([d5d150c](https://github.com/sislelabs/kuso/commit/d5d150ca71dec55dd4a53818cf3efc6a761adef5))
-- Fix(addons): refreshEnvSecrets accepts explicit conn secrets ([e4002fe](https://github.com/sislelabs/kuso/commit/e4002fe8cf7b2e002b243eb9e24798570eb2fbf6))
-- Fix(canvas): draw service→service edges for in-cluster DNS refs ([3181a04](https://github.com/sislelabs/kuso/commit/3181a046922a0bd281e81160c186c7b9ed49592e))
+- Fix(addons): addon-add wires conn secret into existing services (closes watch-cache race) ([01876f3](https://github.com/sislelabs/kuso/commit/01876f301b12e101044c61b82fda554b32e9f206))
+- Fix(addons): refreshEnvSecrets accepts explicit conn secrets ([e620f53](https://github.com/sislelabs/kuso/commit/e620f5395afb0cb16dac9f67f7697ce1843bd0c9))
+- Fix(canvas): draw service→service edges for in-cluster DNS refs ([43cc05f](https://github.com/sislelabs/kuso/commit/43cc05fadbde7d1044ecc7dcdd844d38a65f8544))
 
 ### 📝 Docs
-- Docs: addon-add conn-secret race fix implementation plan ([5c54a74](https://github.com/sislelabs/kuso/commit/5c54a7429190dc06db183eecc50c9bc6103fb30d))
-- Docs: addon-add conn-secret read-after-write race fix design ([5217b52](https://github.com/sislelabs/kuso/commit/5217b522c67f483b1edf3d4243a786f4bee45937))
 
 ### 🧹 Chores
-- Chore: archive older changelog entries ([3d61102](https://github.com/sislelabs/kuso/commit/3d61102bcc87845068efca54391ada280fd20c2b))
+- Chore: archive older changelog entries ([42f06f4](https://github.com/sislelabs/kuso/commit/42f06f49a3630f0bae6660c9dcda5d43af1ee148))
 
 ## [0.13.13] — 2026-05-21
 
 ### ✨ Features
-- Feat(web): blast-radius warnings on service config changes ([b05ddfe](https://github.com/sislelabs/kuso/commit/b05ddfe21cc8983f85ef27829ab72f2979a45fe5))
-- Feat: browser terminal — interactive pod shell in the web UI ([2010779](https://github.com/sislelabs/kuso/commit/2010779416db28a8e31ac8ff857ed285197306b7))
-- Feat(notify): Slack, Mattermost, Telegram, Pushover, Email channels ([039094d](https://github.com/sislelabs/kuso/commit/039094daaa693e68e49aeb08f6cbfc26787b73c1))
-- Feat(github): apply kuso.yaml on push via GitHub Contents API ([1e80d0e](https://github.com/sislelabs/kuso/commit/1e80d0e7f78b512a9f275d37938f92a1389a9ea0))
-- Feat(crd): KusoProject.spec.configAsCode.enabled ([e3ff9e6](https://github.com/sislelabs/kuso/commit/e3ff9e6fb7a052fc62d460d7e90ea318636c8041))
-- Feat(web): config-as-code tab on the project view ([335fc17](https://github.com/sislelabs/kuso/commit/335fc178097cfc4d46bf020559e501f75f1ebaf6))
-- Feat(cli): kuso apply and kuso project export ([a99f9d6](https://github.com/sislelabs/kuso/commit/a99f9d66e9ee494be92e8d1fbc8ad7dda0baef8b))
-- Feat(http): GET /api/projects/{p}/spec export; wire crons into reconciler ([4fa233b](https://github.com/sislelabs/kuso/commit/4fa233b5a30b5313111a7d197c3e0ee9ef50ecad))
-- Feat(spec): export live project state to kuso.yaml ([d71f42b](https://github.com/sislelabs/kuso/commit/d71f42b0f066643dda3a176adde37c9fba507acc))
-- Feat(spec): reconciler applies full field set + crons ([21706ff](https://github.com/sislelabs/kuso/commit/21706ff75cd74a980ab547352dcbf091256e2431))
-- Feat(spec): cron request mapping helpers for apply ([448a6cd](https://github.com/sislelabs/kuso/commit/448a6cd5d51a3412bc6f655438634916139ff342))
-- Feat(spec): plan diffs crons and gates deletes behind prune ([4858c1f](https://github.com/sislelabs/kuso/commit/4858c1f439bc177d1fd5d973bb0c934545276705))
-- Feat(spec): full-parity kuso.yaml schema (apiVersion, prune, crons) ([1d5a2bf](https://github.com/sislelabs/kuso/commit/1d5a2bf45ffa03983f1da2729e96650b2ce8d6a0))
+- Feat(web): blast-radius warnings on service config changes ([8b0fa80](https://github.com/sislelabs/kuso/commit/8b0fa8070a097b2c0589516dd387fcb3563ae84e))
+- Feat: browser terminal — interactive pod shell in the web UI ([9ce149f](https://github.com/sislelabs/kuso/commit/9ce149ffea5780e04fc8b821009904b61fe13ced))
+- Feat(notify): Slack, Mattermost, Telegram, Pushover, Email channels ([9dbb513](https://github.com/sislelabs/kuso/commit/9dbb51380df87c8149c6d95465eb581f90be49bf))
+- Feat(github): apply kuso.yaml on push via GitHub Contents API ([261891d](https://github.com/sislelabs/kuso/commit/261891d1ccf593f5ec4e76ba83c991fc1ce9fb76))
+- Feat(crd): KusoProject.spec.configAsCode.enabled ([40ac7cf](https://github.com/sislelabs/kuso/commit/40ac7cf98550f8c82357d1eab82f78e1803706e2))
+- Feat(web): config-as-code tab on the project view ([461170d](https://github.com/sislelabs/kuso/commit/461170de9ece5d3124cf5bb6200e2c209da7b8a7))
+- Feat(cli): kuso apply and kuso project export ([b1f35c3](https://github.com/sislelabs/kuso/commit/b1f35c34b939c968928bb598084eab031dbc726c))
+- Feat(http): GET /api/projects/{p}/spec export; wire crons into reconciler ([dc5422e](https://github.com/sislelabs/kuso/commit/dc5422e6ccceb37e6136b6bc75d85a062c4a3829))
+- Feat(spec): export live project state to kuso.yaml ([a35acda](https://github.com/sislelabs/kuso/commit/a35acda357731d623ee355d6913cb36256adb6c1))
+- Feat(spec): reconciler applies full field set + crons ([41fc912](https://github.com/sislelabs/kuso/commit/41fc912c58c42d5b5b4eb040f761a658d65f2a61))
+- Feat(spec): cron request mapping helpers for apply ([4f7ee20](https://github.com/sislelabs/kuso/commit/4f7ee202d9894c6f2f11eaa4aa950f8073bf408c))
+- Feat(spec): plan diffs crons and gates deletes behind prune ([d25329f](https://github.com/sislelabs/kuso/commit/d25329f24b665461458df07e95ab699d3879db47))
+- Feat(spec): full-parity kuso.yaml schema (apiVersion, prune, crons) ([1a93e15](https://github.com/sislelabs/kuso/commit/1a93e150db8f88658e937e5e72d0c8c34ee4ffbd))
 
 ### 🐛 Bug Fixes
-- Fix(builds): worker-runtime services no longer 500 on build trigger ([5c062dc](https://github.com/sislelabs/kuso/commit/5c062dc117b34adebc2aa68275340604fdd1f77f))
-- Fix(web): env-var diff no longer shows phantom changes for refs ([b603769](https://github.com/sislelabs/kuso/commit/b60376947e1e8043e65a416f885dd57d26fc3435))
-- Fix(config-as-code): address code-review findings ([76e0421](https://github.com/sislelabs/kuso/commit/76e0421ef7d96212f5dd2019ddb41ede0e5527e9))
-- Fix(cli): import help text references export-archive after rename ([ae71045](https://github.com/sislelabs/kuso/commit/ae71045ae85ea2fc63159b3e2552476def936e9c))
+- Fix(builds): worker-runtime services no longer 500 on build trigger ([39dd118](https://github.com/sislelabs/kuso/commit/39dd1189dafc72bb2bba7867df67a56a1042db05))
+- Fix(web): env-var diff no longer shows phantom changes for refs ([98770d4](https://github.com/sislelabs/kuso/commit/98770d45dbe7a6f8290ae782dd659626f8bfe40b))
+- Fix(config-as-code): address code-review findings ([6c749ff](https://github.com/sislelabs/kuso/commit/6c749ffd7a35a88527171b48e500ba1b33672afc))
+- Fix(cli): import help text references export-archive after rename ([2171378](https://github.com/sislelabs/kuso/commit/21713784abedc027c8053ce7e0ba26642edd27b2))
 
 ### 📝 Docs
-- Docs: specs for TCP proxy, Postgres PITR, build vuln scanning ([af70854](https://github.com/sislelabs/kuso/commit/af70854d1951af113bfb92fb6139bb40ab92b58e))
-- Docs: implementation plan for config-as-code (kuso.yaml) ([893e6aa](https://github.com/sislelabs/kuso/commit/893e6aaacc2538dc2053d1c6d45eea0a3fd155df))
-- Docs: config-as-code spec — fetch kuso.yaml via GitHub Contents API ([1a2dadc](https://github.com/sislelabs/kuso/commit/1a2dadce674637e5d9ab799db8fceba526126a4e))
-- Docs: spec for config-as-code (kuso.yaml) ([0e7b9a6](https://github.com/sislelabs/kuso/commit/0e7b9a66798f10f5ade4bb7401c0632ae68e37f5))
+- Docs: specs for TCP proxy, Postgres PITR, build vuln scanning ([ab81dc9](https://github.com/sislelabs/kuso/commit/ab81dc9fbeb302a96ecc06cbd2a035fd731972c7))
 
 ### 🔨 Refactors
-- Refactor(github): parse kuso.yaml once in applyConfigFromRepo ([c00088d](https://github.com/sislelabs/kuso/commit/c00088ded25dab7bd0f4d7da7a50457370669c83))
+- Refactor(github): parse kuso.yaml once in applyConfigFromRepo ([aa4b9b8](https://github.com/sislelabs/kuso/commit/aa4b9b8e88eff081ced7b7db56f6767e7b1c9deb))
 
 ## [0.13.12] — 2026-05-20
 
 ### ✨ Features
-- Feat(kube): add ServiceSecretName and EnvSecretName helpers ([d278bfc](https://github.com/sislelabs/kuso/commit/d278bfc8d16a7977a17b52245a39fc442867016a))
+- Feat(kube): add ServiceSecretName and EnvSecretName helpers ([3844c62](https://github.com/sislelabs/kuso/commit/3844c62bd5c32e58469dfe8ae884738753846073))
 
 ### 🐛 Bug Fixes
-- Fix(addons): keep per-service and per-env secrets in envFromSecrets fan-out ([40ff006](https://github.com/sislelabs/kuso/commit/40ff0066c6bc4968f372293b02220ea60874409d))
+- Fix(addons): keep per-service and per-env secrets in envFromSecrets fan-out ([6c71c3a](https://github.com/sislelabs/kuso/commit/6c71c3a8e4c93efbc01099038ce1e32bf0966af4))
 
 ### 📝 Docs
-- Docs: envFromSecrets per-service/per-env drop fix implementation plan ([649dcd1](https://github.com/sislelabs/kuso/commit/649dcd13662ae943c8f2da1fa30268a72dc0e900))
-- Docs: envFromSecrets per-service/per-env drop fix design spec ([745eab3](https://github.com/sislelabs/kuso/commit/745eab333ab862d1da23066e6b281244deba87be))
 
 ### 🔨 Refactors
-- Refactor(secrets): delegate Name to kube secret-name helpers ([e75b138](https://github.com/sislelabs/kuso/commit/e75b1382d8bfbf0f5b58a0ab59fd4a42cbcd6cd5))
+- Refactor(secrets): delegate Name to kube secret-name helpers ([3f3a158](https://github.com/sislelabs/kuso/commit/3f3a158700ec6fd1739b86367a004e3b2bc4bf26))
 
 ### 🧪 Tests
-- Test(addons): assert fan-out keeps per-service and per-env secrets ([d05a059](https://github.com/sislelabs/kuso/commit/d05a059bbf5c941f8f12becb9bcbbcf2ff6bb903))
-- Test(kube): cover ServiceSecretName and EnvSecretName ([d1b99a5](https://github.com/sislelabs/kuso/commit/d1b99a5d3dcb98b13ceca932c99b63422f138dd8))
+- Test(addons): assert fan-out keeps per-service and per-env secrets ([98f1422](https://github.com/sislelabs/kuso/commit/98f142252750bb9f7f53c7e28472fa512750025d))
+- Test(kube): cover ServiceSecretName and EnvSecretName ([35705cc](https://github.com/sislelabs/kuso/commit/35705ccb00941ab56365aa1812316ded3ecb60a1))
 
 ### 🧹 Chores
-- Chore: archive older changelog entries ([fd726e2](https://github.com/sislelabs/kuso/commit/fd726e2261609f5a1d3399de055f208dd2059901))
+- Chore: archive older changelog entries ([343aedb](https://github.com/sislelabs/kuso/commit/343aedb47bd3755e571952b1e8c0e29b92cfaa7b))
 
 ## [0.13.11] — 2026-05-20
 
 ### ✨ Features
-- Feat(kube): add SharedSecretNames helper for envFromSecrets ([9db9435](https://github.com/sislelabs/kuso/commit/9db9435dc2c0e026018bf3b6fc659dee1fdacfe3))
+- Feat(kube): add SharedSecretNames helper for envFromSecrets ([7f6958a](https://github.com/sislelabs/kuso/commit/7f6958a448dc0eba130e5d9b1c06c1ed300cf46c))
 
 ### 🐛 Bug Fixes
-- Fix(addons): keep shared secrets in envFromSecrets fan-out ([f3adede](https://github.com/sislelabs/kuso/commit/f3adede997506cd3ac55e06e926e9a0f5e2d57e1))
+- Fix(addons): keep shared secrets in envFromSecrets fan-out ([d7737d5](https://github.com/sislelabs/kuso/commit/d7737d5fbff343128bcaa889af96903c554bf04e))
 
 ### 📝 Docs
-- Docs: envFromSecrets shared-secret drop fix implementation plan ([0131ed0](https://github.com/sislelabs/kuso/commit/0131ed0138a5538d475ac093c1b54bd9e8694b75))
-- Docs: envFromSecrets shared-secret drop fix design spec ([bb5c281](https://github.com/sislelabs/kuso/commit/bb5c2810f8e148eaf25a27ed21db8b2dd90db8a8))
 
 ### 🔨 Refactors
-- Refactor(github): build preview envFromSecrets via kube.SharedSecretNames ([a965724](https://github.com/sislelabs/kuso/commit/a965724bd956be827705956ed6139afe4ce802af))
-- Refactor(projects): build envFromSecrets via kube.SharedSecretNames ([8998e4b](https://github.com/sislelabs/kuso/commit/8998e4bea6a8fa13e8d1873672aae565f3a42674))
+- Refactor(github): build preview envFromSecrets via kube.SharedSecretNames ([a3b333c](https://github.com/sislelabs/kuso/commit/a3b333c413bef64f2ff7295843a8ac0ff71548d6))
+- Refactor(projects): build envFromSecrets via kube.SharedSecretNames ([9b4c25d](https://github.com/sislelabs/kuso/commit/9b4c25df947c11a95ca4ded07c67e92caa164fcd))
 
 ### 🧪 Tests
-- Test(addons): assert fan-out keeps shared secrets in envFromSecrets ([e9a7f71](https://github.com/sislelabs/kuso/commit/e9a7f7143de7fda1efd29379995107fe150ed00c))
-- Test(kube): cover SharedSecretNames ([ce372c2](https://github.com/sislelabs/kuso/commit/ce372c2c9b5f3524332eb1a6241adc6e86406519))
+- Test(addons): assert fan-out keeps shared secrets in envFromSecrets ([6a0e75e](https://github.com/sislelabs/kuso/commit/6a0e75e3c301d0de97b44e5f353c306a768fe088))
+- Test(kube): cover SharedSecretNames ([8521abd](https://github.com/sislelabs/kuso/commit/8521abdb15b3d18232e7f4f4877e1ee3d3fdae85))
 
 ### 🧹 Chores
-- Chore: archive older changelog entries ([3bb4bc4](https://github.com/sislelabs/kuso/commit/3bb4bc494eeb1dfd4fbca19054d98f6fe6fe7a43))
+- Chore: archive older changelog entries ([3b88d83](https://github.com/sislelabs/kuso/commit/3b88d83693e0e2b2def477dec77a0c907b2689e7))
 
 ## [0.13.10] — 2026-05-20
 
 ### ✨ Features
-- Feat(cli): add --private-egress flag to service set ([3f06e03](https://github.com/sislelabs/kuso/commit/3f06e032c7dfa6733d40acba1cf3ad8cb24e1edb))
-- Feat(crd): add privateEgress to KusoService and KusoEnvironment schemas ([9cf6728](https://github.com/sislelabs/kuso/commit/9cf6728995c5bb85e38d6a2f8f7e3c227ea6bb46))
-- Feat(chart): stamp public-egress pod label unless privateEgress set ([7810988](https://github.com/sislelabs/kuso/commit/78109885d166540247ae39cac93f698b86ad9eb6))
-- Feat(services): wire PrivateEgress through PatchService and env creation ([d8bb14f](https://github.com/sislelabs/kuso/commit/d8bb14ff1a3bc6614fbc905b5fb258230936ac98))
-- Feat(propagate): mirror PrivateEgress onto env CRs ([550fe67](https://github.com/sislelabs/kuso/commit/550fe676964a4e0b662dc6fd7da8f45df54c44f3))
-- Feat(types): add PrivateEgress to KusoService and KusoEnvironment specs ([56ccb55](https://github.com/sislelabs/kuso/commit/56ccb55e802360c88ac85b653f39bc299932866c))
+- Feat(cli): add --private-egress flag to service set ([1842f29](https://github.com/sislelabs/kuso/commit/1842f295178fef2090a5e9920bf3d1779b499614))
+- Feat(crd): add privateEgress to KusoService and KusoEnvironment schemas ([d611284](https://github.com/sislelabs/kuso/commit/d611284afa58a4cdeabc6a8083cb2d4a9cbc4aee))
+- Feat(chart): stamp public-egress pod label unless privateEgress set ([e50c9a4](https://github.com/sislelabs/kuso/commit/e50c9a4e8ba7bb45140c6ecf4335206713a08787))
+- Feat(services): wire PrivateEgress through PatchService and env creation ([f745593](https://github.com/sislelabs/kuso/commit/f745593e3ac4c72bd4b3562d5be678e234ba1f8f))
+- Feat(propagate): mirror PrivateEgress onto env CRs ([098e6d2](https://github.com/sislelabs/kuso/commit/098e6d25f3194dcc1b3ddf6728f01f1a2295cb87))
+- Feat(types): add PrivateEgress to KusoService and KusoEnvironment specs ([211a381](https://github.com/sislelabs/kuso/commit/211a38123ce00a5f42b530d630cbc8ed9179b1ec))
 
 ### 📝 Docs
-- Docs: public-egress fix implementation plan ([f3080bc](https://github.com/sislelabs/kuso/commit/f3080bc29b0a76d49448259991b1208fb93849a6))
-- Docs: public-egress fix design spec ([3ca1b02](https://github.com/sislelabs/kuso/commit/3ca1b02c881a17cb9e708ffe45741e2d3bf46211))
 
 ### 🧪 Tests
-- Test(chart): cover public-egress label in kusoenvironment render ([c973ee9](https://github.com/sislelabs/kuso/commit/c973ee9b5e29f25f3f00d0ca0d26f27c7d69b905))
-- Test(propagate): cover PrivateEgress service→env propagation ([11bd6f5](https://github.com/sislelabs/kuso/commit/11bd6f5a04461039e96a48d349358e2d875bd1f7))
+- Test(chart): cover public-egress label in kusoenvironment render ([1fa6f2d](https://github.com/sislelabs/kuso/commit/1fa6f2dea5e53ace64ba5b007d92244796e46313))
+- Test(propagate): cover PrivateEgress service→env propagation ([0cd4733](https://github.com/sislelabs/kuso/commit/0cd473381b5e6950498dbc2f053f28e324add028))
 
 ### 🧹 Chores
-- Chore: archive older changelog entries ([207f7ca](https://github.com/sislelabs/kuso/commit/207f7cafb400139be5090c61caa267a9cbb78c41))
-- Chore: gitignore .worktrees/ ([a28d4ed](https://github.com/sislelabs/kuso/commit/a28d4edaf413ea400544e999ece446d3591aa269))
+- Chore: archive older changelog entries ([07617e3](https://github.com/sislelabs/kuso/commit/07617e301a92bc81ae8340cbfc87231b23d8af31))
+- Chore: gitignore .worktrees/ ([cbaa371](https://github.com/sislelabs/kuso/commit/cbaa37112ade4bf95740e62173c3537ff13f9462))
 
 ## [0.13.9] — 2026-05-20
 
 ### 🐛 Bug Fixes
-- Fix(chart): always emit POOLER_* conn keys, empty when disabled ([659e4d1](https://github.com/sislelabs/kuso/commit/659e4d1e1c179ab18cc87c4674ebaaa4c52a3c13))
+- Fix(chart): always emit POOLER_* conn keys, empty when disabled ([4cc994e](https://github.com/sislelabs/kuso/commit/4cc994e442dde4335c17aead9e994146ac0572cc))
 
 ## [0.13.8] — 2026-05-20
 
 ### 🐛 Bug Fixes
-- Fix(chart): pooler must use scram-sha-256, not md5 ([d31f1c6](https://github.com/sislelabs/kuso/commit/d31f1c69bd56779264472e9fa604b8c7c32ce434))
+- Fix(chart): pooler must use scram-sha-256, not md5 ([8366b13](https://github.com/sislelabs/kuso/commit/8366b13b5efda9b75031b7984434d33e9a826b53))
 
 ## [0.13.7] — 2026-05-20
 
 ### ✨ Features
-- Feat(web): pooler toggle in addon configuration settings ([83dda5a](https://github.com/sislelabs/kuso/commit/83dda5a8fbce714914827b53b4301bcfe9d9d8ee))
-- Feat(web): add pooler to KusoAddonSpec and UpdateAddonBody types ([4e6ed4a](https://github.com/sislelabs/kuso/commit/4e6ed4aff78456f57476aafca8ff4ce8556dc32f))
-- Feat(http): wire pooler field through addon create/update handlers ([4572f52](https://github.com/sislelabs/kuso/commit/4572f52e434110a608aeee7391c744a1b3c777df))
-- Feat(addons): apply spec.pooler in Add and Update ([cef0493](https://github.com/sislelabs/kuso/commit/cef04936ff2eb25561eb8825ae240e0cb1384ef7))
-- Feat(apiv1): add pooler field to addon create/update requests ([6d6d5cc](https://github.com/sislelabs/kuso/commit/6d6d5ccf9bd4b8b0ab1eb65aa4a64d03a5ac85c3))
-- Feat: add KusoAddonPooler to KusoAddonSpec ([7c51be7](https://github.com/sislelabs/kuso/commit/7c51be7a14790861cfd55accb20415d20f9706b9))
-- Feat(chart): CNPG Pooler + POOLER_* conn keys for HA postgres addon ([3db1db2](https://github.com/sislelabs/kuso/commit/3db1db230d15616a6b972636b65e38c490ebc662))
-- Feat(chart): single-node PgBouncer template for postgres addon ([4f109c7](https://github.com/sislelabs/kuso/commit/4f109c7b1d6a015c68885e6a6ea23c96a4fd3e85))
-- Feat(chart): add pooler.enabled default to kusoaddon values ([c8cf76d](https://github.com/sislelabs/kuso/commit/c8cf76d1c6da53a6a743eab153960a38872f42f2))
-- Feat(crd): add spec.pooler.enabled to KusoAddon ([d7c585f](https://github.com/sislelabs/kuso/commit/d7c585fe1050ada4817d72fa710a21b681c9f4ec))
-- Feat(postgres): default kuso-postgres to 1 instance, HA opt-in ([32131d6](https://github.com/sislelabs/kuso/commit/32131d655f100c925925a9dd083b890a5f065ebc))
+- Feat(web): pooler toggle in addon configuration settings ([d44f570](https://github.com/sislelabs/kuso/commit/d44f570bb0eca42d5238c3bfef6b9316b21c0441))
+- Feat(web): add pooler to KusoAddonSpec and UpdateAddonBody types ([294e80a](https://github.com/sislelabs/kuso/commit/294e80ad68b011f1f97100589a8ff9f1b7228031))
+- Feat(http): wire pooler field through addon create/update handlers ([79b140e](https://github.com/sislelabs/kuso/commit/79b140e8e9530fd2964417cc2246c3c2c6fadb7c))
+- Feat(addons): apply spec.pooler in Add and Update ([4035e78](https://github.com/sislelabs/kuso/commit/4035e78ee05b7f4882b91276e5f5275996e4f75e))
+- Feat(apiv1): add pooler field to addon create/update requests ([c0fc331](https://github.com/sislelabs/kuso/commit/c0fc33114b266183afb7ae639c94c01e8ab8b1ea))
+- Feat: add KusoAddonPooler to KusoAddonSpec ([b2b718f](https://github.com/sislelabs/kuso/commit/b2b718fa930d4fd3b16130b848cdd06abaa1836c))
+- Feat(chart): CNPG Pooler + POOLER_* conn keys for HA postgres addon ([270663f](https://github.com/sislelabs/kuso/commit/270663f4446c3cabc88e0f44d16a3c8d1325603d))
+- Feat(chart): single-node PgBouncer template for postgres addon ([ea1d886](https://github.com/sislelabs/kuso/commit/ea1d88637345ff1447238306cbb431ddb16f731f))
+- Feat(chart): add pooler.enabled default to kusoaddon values ([b1d39c9](https://github.com/sislelabs/kuso/commit/b1d39c9a686c64fcd70a7bc865c1a54fed90c7a1))
+- Feat(crd): add spec.pooler.enabled to KusoAddon ([f9057c2](https://github.com/sislelabs/kuso/commit/f9057c2c9e4522d92f9c4afabcf16930b0d0abed))
+- Feat(postgres): default kuso-postgres to 1 instance, HA opt-in ([a3b8fe7](https://github.com/sislelabs/kuso/commit/a3b8fe70eb724b4394601fa627f5e6a0705d3c20))
 
 ### 🐛 Bug Fixes
-- Fix(chart): address pooler code-review findings ([91af22b](https://github.com/sislelabs/kuso/commit/91af22be28b75695c27e5184000679f3fb5c2182))
+- Fix(chart): address pooler code-review findings ([a7cb498](https://github.com/sislelabs/kuso/commit/a7cb498e9c3dc57509e5078d86397e6ba3db17d2))
 
 ### 📝 Docs
-- Docs: implementation plan for opt-in addon PgBouncer ([f5f0725](https://github.com/sislelabs/kuso/commit/f5f0725ff90cd35190ad7e99776cd74d025c95eb))
-- Docs: spec for opt-in PgBouncer on addon Postgres ([3713bdb](https://github.com/sislelabs/kuso/commit/3713bdb378a9cc67d8b6fbfd32451f53ba3d0370))
+- Docs: spec for opt-in PgBouncer on addon Postgres ([df0875a](https://github.com/sislelabs/kuso/commit/df0875ae63663a93fe25bc48e72339793c7c86ed))
 
 ### 🧪 Tests
-- Test: refresh kusoaddons CRD schema golden for spec.pooler ([36a8004](https://github.com/sislelabs/kuso/commit/36a8004e4fd9b1b348078aa65c88ea9c9f2a9f7a))
+- Test: refresh kusoaddons CRD schema golden for spec.pooler ([099b8b0](https://github.com/sislelabs/kuso/commit/099b8b0ad24c5af1e45a9f9501ee9cfff7b5bbca))
 
 ## [0.13.6] — 2026-05-18
 
 ### ✨ Features
-- Feat: run log viewer, outbox health badge, per-project usage rollup ([f368fcc](https://github.com/sislelabs/kuso/commit/f368fccf83a9c80bc01eacac5dc0e8b0d337759c))
+- Feat: run log viewer, outbox health badge, per-project usage rollup ([04d1a55](https://github.com/sislelabs/kuso/commit/04d1a55a2569f90655ed543dac7d9a8914aec5f8))
 
 ### 📝 Docs
-- Docs: AGENT_SMOKE_TEST.md — standardised end-to-end protocol ([8ff43ce](https://github.com/sislelabs/kuso/commit/8ff43ce865acffabf141efffb43e7556fd7720ec))
+- Docs: AGENT_SMOKE_TEST.md — standardised end-to-end protocol ([edc59e7](https://github.com/sislelabs/kuso/commit/edc59e7a048d2cb675012b7854a16d74d209f6ac))
 
 ## [0.13.5] — 2026-05-18
 
 ### 🐛 Bug Fixes
-- Fix(networkpolicy): allow traefik + cert-manager from their own namespaces ([55d91f8](https://github.com/sislelabs/kuso/commit/55d91f87bf992dcc471f651f42e03339d8c281b3))
+- Fix(networkpolicy): allow traefik + cert-manager from their own namespaces ([8e5348d](https://github.com/sislelabs/kuso/commit/8e5348d0ea8546e8538b080185da57cabdecf45a))
 
 ## [0.13.4] — 2026-05-18
 
 ### 🐛 Bug Fixes
-- Fix(networkpolicy): build pods can reach buildkit + github ([b0d858c](https://github.com/sislelabs/kuso/commit/b0d858c6bb606010f278a94870b844643b8dfc1a))
+- Fix(networkpolicy): build pods can reach buildkit + github ([22811f0](https://github.com/sislelabs/kuso/commit/22811f0a105b82f8d10c375729f168f610d0d479))
 
 ## [0.13.3] — 2026-05-18
 
 ### 🐛 Bug Fixes
-- Fix(notify): outbox SQL UPDATEs go through *Tx, not *sql.Tx ([d442800](https://github.com/sislelabs/kuso/commit/d442800bf82db397e5686213319360b07c63d3ec))
+- Fix(notify): outbox SQL UPDATEs go through *Tx, not *sql.Tx ([ddbec9c](https://github.com/sislelabs/kuso/commit/ddbec9c4696edc6be7a8d99e323c56beb167ced3))
 
 ## [0.13.2] — 2026-05-18
 
 ### 🐛 Bug Fixes
-- Fix(runs): live-smoke regressions before v0.13.1 went out ([5ac0a5f](https://github.com/sislelabs/kuso/commit/5ac0a5f32b95d705991d870bb6e80f38594d3919))
-- Fix(pgbouncer): make userlist world-readable so the pooler can auth ([1dc1855](https://github.com/sislelabs/kuso/commit/1dc18557f1afd1123df5a3e0f9f15ca66efb244d))
+- Fix(runs): live-smoke regressions before v0.13.1 went out ([bf0140b](https://github.com/sislelabs/kuso/commit/bf0140b01cbaa94685d6bee8a1a68d5d2ea09994))
+- Fix(pgbouncer): make userlist world-readable so the pooler can auth ([279b4ae](https://github.com/sislelabs/kuso/commit/279b4aef1210784e1137278133ae8b0cc0a59120))
 
 ## [0.13.1] — 2026-05-18
 
 ### 🐛 Bug Fixes
-- Fix: post-review P0/P1 cleanup before live ship ([a11f455](https://github.com/sislelabs/kuso/commit/a11f4552792e55fe832f10121debc4c2b45104d7))
+- Fix: post-review P0/P1 cleanup before live ship ([67bc333](https://github.com/sislelabs/kuso/commit/67bc3332e862e87b482d5e464f607852e63e6c92))
 
 ## [0.13.0] — 2026-05-18
 
 ### Other
-- Ux: settings grouping, rollback chip, deployments split, changelog cap ([81ae3ae](https://github.com/sislelabs/kuso/commit/81ae3ae322e9bff3bafbe6225ae82a3336574555))
+- Ux: settings grouping, rollback chip, deployments split, changelog cap ([2d6b8f3](https://github.com/sislelabs/kuso/commit/2d6b8f3ee1ebf152a8086665faf17338d91d4075))
 
 ### ⚡ Performance
-- Perf(kube): node informer for nodewatch + nodemetrics ([2a6eac8](https://github.com/sislelabs/kuso/commit/2a6eac891f9b3f7347bf005ae267b5a82199fe0b))
+- Perf(kube): node informer for nodewatch + nodemetrics ([67a7e15](https://github.com/sislelabs/kuso/commit/67a7e15957638e0bea396af273671a26f2a9a26b))
 
 ### ✨ Features
-- Feat(runs): UI Runs tab in ServiceOverlay ([b2ae0bd](https://github.com/sislelabs/kuso/commit/b2ae0bd607e983d95ea48fc3ca5007cc3ef4c78f))
-- Feat(runs): phase-write poller + MCP run tool ([0d9c865](https://github.com/sislelabs/kuso/commit/0d9c8651e1c4759bbe9554b15e9ecc1f3284dc65))
-- Feat(runs): KusoRun CR for one-shot task pods ([d4393ee](https://github.com/sislelabs/kuso/commit/d4393eef2baf0f7ed35e456340e4ad4033d68fec))
-- Feat(security): default-on NetworkPolicy for project namespaces ([7d40ccb](https://github.com/sislelabs/kuso/commit/7d40ccb6ae14b137fb4d4985c18561ae8288537a))
-- Feat(builds): dry-run mode — compile without push or promote ([528efbe](https://github.com/sislelabs/kuso/commit/528efbec84737c1d9dd1d630081b6bd0dd979ca0))
-- Feat(usage): cluster cost rollup page + /api/usage ([494496d](https://github.com/sislelabs/kuso/commit/494496d7f0e57b557aec86b617f31c8122236004))
-- Feat(mcp): plan verb — dry-run apply for agents ([d6e1920](https://github.com/sislelabs/kuso/commit/d6e192048d642f4ad8a03a41051937b7d7893c07))
-- Feat(db): opt-in daily partitioning for LogLine ([7d0ec16](https://github.com/sislelabs/kuso/commit/7d0ec16be695301855fee1574934ad51f87e38b7))
-- Feat(notify): durable webhook delivery via NotificationOutbox ([d8be13d](https://github.com/sislelabs/kuso/commit/d8be13deb414461736ac2524f9321d46a70bf65e))
-- Feat(deploy): PgBouncer transaction pooler in front of CNPG ([a96fb25](https://github.com/sislelabs/kuso/commit/a96fb25690d28834227f5366ba888ea26196e36d))
-- Feat(instancepg): periodic health probe surfaces unhealthy phase ([4641a0e](https://github.com/sislelabs/kuso/commit/4641a0e159cea1265f1f5d308a3d5959620b81aa))
+- Feat(runs): UI Runs tab in ServiceOverlay ([57768bd](https://github.com/sislelabs/kuso/commit/57768bd5cf76f11fb5e4525dcdc1e2cffd9289c7))
+- Feat(runs): phase-write poller + MCP run tool ([359f356](https://github.com/sislelabs/kuso/commit/359f35605937c1bf523de3484334b8b4cb650a13))
+- Feat(runs): KusoRun CR for one-shot task pods ([6248b7d](https://github.com/sislelabs/kuso/commit/6248b7d00bfe146eaef98e775fd6a97643f6a653))
+- Feat(security): default-on NetworkPolicy for project namespaces ([6b49788](https://github.com/sislelabs/kuso/commit/6b49788a5216a3d1973d9b273aa6d35c14e412d7))
+- Feat(builds): dry-run mode — compile without push or promote ([42d241c](https://github.com/sislelabs/kuso/commit/42d241cbc340483c81555c394f734bfa802f4965))
+- Feat(usage): cluster cost rollup page + /api/usage ([6cbe9bb](https://github.com/sislelabs/kuso/commit/6cbe9bbc3aceb5a4fa50e74fa380893b3897f29d))
+- Feat(mcp): plan verb — dry-run apply for agents ([9ceaea7](https://github.com/sislelabs/kuso/commit/9ceaea781e63537842543e057b6cc7b926a31f7f))
+- Feat(db): opt-in daily partitioning for LogLine ([78f06b5](https://github.com/sislelabs/kuso/commit/78f06b5d5547245ab19e144656467f01c7ac4c40))
+- Feat(notify): durable webhook delivery via NotificationOutbox ([dbcbddd](https://github.com/sislelabs/kuso/commit/dbcbddd83fb78fd3082c1890334bc8b0c82ba39c))
+- Feat(deploy): PgBouncer transaction pooler in front of CNPG ([f17d241](https://github.com/sislelabs/kuso/commit/f17d241ff2b479d3ef1e414e0652b3c6e18e8300))
+- Feat(instancepg): periodic health probe surfaces unhealthy phase ([bd7d944](https://github.com/sislelabs/kuso/commit/bd7d94425bfa0884e989ebf0b97cd9f7ed9a07f4))
 
 ### 🐛 Bug Fixes
-- Fix(ui): visibility toggle knob no longer overruns the label ([16944ba](https://github.com/sislelabs/kuso/commit/16944babd7640d0fe54d78e499268108560bc04b))
-- Fix(sec): scope kuso-server secrets per-ns + instancepg ssl + leader gate ([a70c226](https://github.com/sislelabs/kuso/commit/a70c22619f119691c8d590bbe41a09e74f4f16e3))
+- Fix(ui): visibility toggle knob no longer overruns the label ([1f8d206](https://github.com/sislelabs/kuso/commit/1f8d206e8b9f2af140622a6f1faced6240470694))
+- Fix(sec): scope kuso-server secrets per-ns + instancepg ssl + leader gate ([358105b](https://github.com/sislelabs/kuso/commit/358105b538b849c4f242e9e37c3df9b5a1626158))
 
 ### 📝 Docs
-- Docs(work-plan): mark Phase 6 status + per-feature deferrals ([d2aebb2](https://github.com/sislelabs/kuso/commit/d2aebb2755113c5013c0c044429125ccc9cfcad0))
+- Docs(work-plan): mark Phase 6 status + per-feature deferrals ([4a4f8ce](https://github.com/sislelabs/kuso/commit/4a4f8ce0fb476ad9196ff194e31c4a3e24ec45ec))
 
 ### 🔨 Refactors
-- Refactor: split builds.go + projects.Service interface seam ([7843de5](https://github.com/sislelabs/kuso/commit/7843de5818d0b7ebf61600c9c7f1d0f7fa700173))
+- Refactor: split builds.go + projects.Service interface seam ([4d56ded](https://github.com/sislelabs/kuso/commit/4d56ded7df646afb66061b9874cc1e55046ff44a))
 
 ### 🧹 Chores
-- Chore(previewdb): document instance-pg clone gap ([b37c785](https://github.com/sislelabs/kuso/commit/b37c78519a17b8fb7b89c552ca6246cedded123b))
-- Chore(docs): drop internal review + planning docs ([2fae280](https://github.com/sislelabs/kuso/commit/2fae280d2384eca31e78a4ca61b6dfc988829bbf))
+- Chore(previewdb): document instance-pg clone gap ([f47b182](https://github.com/sislelabs/kuso/commit/f47b1820104e871215f130ff758bcd9090249d68))
+- Chore(docs): drop internal review + planning docs ([1f14b91](https://github.com/sislelabs/kuso/commit/1f14b914313177fe78f60e6f82e21803fe7dab1d))
 
 ## [0.12.1] — 2026-05-18
 
 ### ✨ Features
-- Feat(cli): kuso instance-pg subcommands; fix: NotFound is not an error ([a0d3de7](https://github.com/sislelabs/kuso/commit/a0d3de761ed23250b49e01b1444d7408378d5046))
+- Feat(cli): kuso instance-pg subcommands; fix: NotFound is not an error ([9a2d95a](https://github.com/sislelabs/kuso/commit/9a2d95a8ac3726bb04725ffe4cb64ce032e19563))
 
 ## [0.12.0] — 2026-05-18
 
 ### ✨ Features
-- Feat(ui): /settings/database — first-class cluster Postgres page ([8c792ac](https://github.com/sislelabs/kuso/commit/8c792ac6e948b5f179314aa21830d24e795f29ce))
-- Feat(instance-pg): cluster-shared Postgres as a first-class service ([e288dee](https://github.com/sislelabs/kuso/commit/e288dee94e5ff6b2e4714bac51ff08bb6423b776))
+- Feat(ui): /settings/database — first-class cluster Postgres page ([bebb97f](https://github.com/sislelabs/kuso/commit/bebb97fcece40f7ba592e4ec474914f1490ee3f5))
+- Feat(instance-pg): cluster-shared Postgres as a first-class service ([df70935](https://github.com/sislelabs/kuso/commit/df70935ba3d3412a16f850ba5251158362b5a839))
 
 ## [0.11.6] — 2026-05-16
 
 ### 🐛 Bug Fixes
-- Fix(notify, ui): synthetic-ref + Site link + bell-feed clear ([85101d7](https://github.com/sislelabs/kuso/commit/85101d72b76a4a27d04ae2990190fe4aeb22f9be))
-- Fix(secrets): detect shadow conflicts at write time ([d35981b](https://github.com/sislelabs/kuso/commit/d35981b6805b8d9a333c7450878d3a0d798db5d9))
-- Fix(release.sh): auto-recover from tag wedge + publish GH release ([26b454f](https://github.com/sislelabs/kuso/commit/26b454f4e8cff61623b8c887333f196c0c1dda5e))
+- Fix(notify, ui): synthetic-ref + Site link + bell-feed clear ([acab56c](https://github.com/sislelabs/kuso/commit/acab56c8c775e4146da667c99d5e07418e0ee099))
+- Fix(secrets): detect shadow conflicts at write time ([4ec8c27](https://github.com/sislelabs/kuso/commit/4ec8c2786758951ee7a6f39c798c793286227251))
+- Fix(release.sh): auto-recover from tag wedge + publish GH release ([c1525d8](https://github.com/sislelabs/kuso/commit/c1525d849bc2b321554fd8a2b59cdeeb3f24406b))
 
 ## [0.11.5] — 2026-05-16
 
 ### 🐛 Bug Fixes
-- Fix(projects): card click reliably nav into kuso ([bc18c68](https://github.com/sislelabs/kuso/commit/bc18c68ccd0d796bd1a459534b80f56fac116957))
+- Fix(projects): card click reliably nav into kuso ([778032a](https://github.com/sislelabs/kuso/commit/778032a91d6dc521d2dff23f701fd0ed95609f73))
 
 ## [0.11.4] — 2026-05-15
 
 ### ✨ Features
-- Feat(notify): rich Discord cards across build/pod/node events ([f5200aa](https://github.com/sislelabs/kuso/commit/f5200aa0ca5ed7488deb8753ba6a693b328d0378))
+- Feat(notify): rich Discord cards across build/pod/node events ([5b268a8](https://github.com/sislelabs/kuso/commit/5b268a8852055c5be3c4f50340dcdcd53881b390))
 
 ### 🐛 Bug Fixes
-- Fix(logs): coalesce continuation lines so multi-line tracebacks stay readable ([c1db65e](https://github.com/sislelabs/kuso/commit/c1db65ed033791efce9f9723e089b971cb5b3518))
-- Fix(shared-secret): roll dependent envs on set/unset, surface count in CLI ([6e2dee6](https://github.com/sislelabs/kuso/commit/6e2dee6c425221688a3f98b5bab92c414d3ad43c))
-- Fix(varrefs): ${{ svc.URL }} resolves to the actual kube Service name ([bc2273f](https://github.com/sislelabs/kuso/commit/bc2273fc67b7f222d083f42a51d4640a17fd4a08))
+- Fix(logs): coalesce continuation lines so multi-line tracebacks stay readable ([c3b1c4e](https://github.com/sislelabs/kuso/commit/c3b1c4ed5cf7bccc2159bb86bc6b86bb9e82d8dd))
+- Fix(shared-secret): roll dependent envs on set/unset, surface count in CLI ([5f7d350](https://github.com/sislelabs/kuso/commit/5f7d350fb599f51151b934df342e8daafd4aad44))
+- Fix(varrefs): ${{ svc.URL }} resolves to the actual kube Service name ([f14e486](https://github.com/sislelabs/kuso/commit/f14e486fa84a5c00d5d55e4324331f544070a32a))
 
 ## [0.11.3] — 2026-05-15
 
 ### ✨ Features
-- Feat(projects): per-card CPU/RAM rollup + rewired card links ([66509be](https://github.com/sislelabs/kuso/commit/66509be319eeb950193f4d7d353e5e4220483eea))
+- Feat(projects): per-card CPU/RAM rollup + rewired card links ([571e814](https://github.com/sislelabs/kuso/commit/571e81450c05870f7925ebf3b59b18c035178fdd))
 
 ### 🐛 Bug Fixes
-- Fix(notify): absolutify embed URLs so Discord stops 400ing ([9ecbe9b](https://github.com/sislelabs/kuso/commit/9ecbe9b77fe158fdfa1d83505fb6dab7ae5fa639))
-- Fix(release.sh): use ghcr token-dance in visibility precheck ([0f343e5](https://github.com/sislelabs/kuso/commit/0f343e5d6144100f5e93c21e6bb699fb90f2103a))
+- Fix(notify): absolutify embed URLs so Discord stops 400ing ([8a0bdb0](https://github.com/sislelabs/kuso/commit/8a0bdb04988fc02cae5ab86ea25bcafe1137fdea))
+- Fix(release.sh): use ghcr token-dance in visibility precheck ([e761a8a](https://github.com/sislelabs/kuso/commit/e761a8a05c72dbc658ea94bb5b88e0412c4f9472))
 
 ## [0.11.2] — 2026-05-15
 
 ### 🐛 Bug Fixes
-- Fix(crd): reconcile spec.* drift between Go structs and CRD yamls ([0ff34f4](https://github.com/sislelabs/kuso/commit/0ff34f4c59f8de0c9c2c3cf69d4ac69ddce81f7d))
-- Fix(rbac): grant kuso-server access to kusoes CRD ([a9ec2a8](https://github.com/sislelabs/kuso/commit/a9ec2a84e7ad97d4e6668f2b54f0f50875c2a20a))
-- Fix(rbac): grant kuso-server configmaps:patch/delete + crd:get/create/update/patch ([238239f](https://github.com/sislelabs/kuso/commit/238239fdbc77d142998a95613d75bdc31c86909d))
-- Fix(release.sh): fail loudly when a release's images aren't public on ghcr ([b7418b7](https://github.com/sislelabs/kuso/commit/b7418b78a7927afb08a996ac378de82ef2d785d0))
+- Fix(crd): reconcile spec.* drift between Go structs and CRD yamls ([3604a93](https://github.com/sislelabs/kuso/commit/3604a937ea91c830970309a413cb5366906d7c0d))
+- Fix(rbac): grant kuso-server access to kusoes CRD ([ca57586](https://github.com/sislelabs/kuso/commit/ca57586e8e2fa2018733e7c4515d6fdee4ed1e32))
+- Fix(rbac): grant kuso-server configmaps:patch/delete + crd:get/create/update/patch ([47ef4ad](https://github.com/sislelabs/kuso/commit/47ef4ad52368c8947b9169054d2e739bc110d3a4))
+- Fix(release.sh): fail loudly when a release's images aren't public on ghcr ([c2936af](https://github.com/sislelabs/kuso/commit/c2936afbedf62b2aa864ee8e7263faf77f54e59c))
 
 ## [0.11.1] — 2026-05-15
 
 ### 🐛 Bug Fixes
-- Fix: propagate Runtime service→env; draw auto-injected addon edges on canvas ([d5a9d09](https://github.com/sislelabs/kuso/commit/d5a9d09b496637f2449840a5489f1c891620aaaa))
-- Fix(release.sh): real breaking-change detection + hard-fail on tag-push collision ([84b21de](https://github.com/sislelabs/kuso/commit/84b21de934cdbe2acfb95a902f6d24e7053c6f06))
+- Fix: propagate Runtime service→env; draw auto-injected addon edges on canvas ([79ab047](https://github.com/sislelabs/kuso/commit/79ab04797a0ea47ba81261bed5d8d171410fd316))
+- Fix(release.sh): real breaking-change detection + hard-fail on tag-push collision ([9deac15](https://github.com/sislelabs/kuso/commit/9deac1541d489f2e371ceec08be9780352081cf0))
 
 ## [0.11.0] — 2026-05-15
 
 ### Other
-- Fix+test(crons): reject Quartz ? + @-macros that kube CronJob can't parse (P1-6) ([964e52a](https://github.com/sislelabs/kuso/commit/964e52abaae28e35d80f8f9b793698a122dc6047))
-- Ux(welcome): two real paths forward on non-admin GitHub-blocked state (UX P0-A) ([9a516d8](https://github.com/sislelabs/kuso/commit/9a516d8b5f2ecbe1be4408c0789973680cecf91a))
-- Ux(services/new): deploy-from-image source mode (UX P0-B) ([a3dc105](https://github.com/sislelabs/kuso/commit/a3dc1051e3c433c372b6487b71d4ae957096cd36))
-- Ux(deployments): surface build failure cause inline + banner (UX P0-C) ([dcf8c44](https://github.com/sislelabs/kuso/commit/dcf8c444f8dcfd92dbab3ed32a63c31b74283f99))
+- Fix+test(crons): reject Quartz ? + @-macros that kube CronJob can't parse (P1-6) ([564a9ca](https://github.com/sislelabs/kuso/commit/564a9ca9f175f3a40a4433e15ba92d460bb96897))
+- Ux(welcome): two real paths forward on non-admin GitHub-blocked state (UX P0-A) ([df9980c](https://github.com/sislelabs/kuso/commit/df9980c269f9d6205ed2b7b92610b2778510b60c))
+- Ux(services/new): deploy-from-image source mode (UX P0-B) ([2a90173](https://github.com/sislelabs/kuso/commit/2a901736dd348f59b424c948902b3a5205ae0619))
+- Ux(deployments): surface build failure cause inline + banner (UX P0-C) ([73131d5](https://github.com/sislelabs/kuso/commit/73131d55e22ae329677e914ce8c8ce5e87cc2e33))
 
 ### ✨ Features
-- Feat(cli): surface build error message in `kuso build list` ([c8ae68d](https://github.com/sislelabs/kuso/commit/c8ae68db87cf18e8eccd51d62b12967479ba00b8))
+- Feat(cli): surface build error message in `kuso build list` ([18aeb0b](https://github.com/sislelabs/kuso/commit/18aeb0bc4f90c95df90de8ad0bc901f174afd44a))
 
 ### 🐛 Bug Fixes
-- Fix(crd): add spec.internal to kusoservices schema ([38f5dd1](https://github.com/sislelabs/kuso/commit/38f5dd10a7c187fcbab7a4ee278dee8eeffb5c04))
-- Fix(sec): drop pods/portforward from kuso-server RBAC + document the split (Sec F-07 partial) ([89ff1ff](https://github.com/sislelabs/kuso/commit/89ff1ff825d3819151dafcf06b817d1819adb3fd))
-- Fix(sec): validate static/buildpacks/image refs against shell injection (Sec F-03) ([01340ba](https://github.com/sislelabs/kuso/commit/01340bac56231230dc49ebafa1d09b7b36ec2e82))
-- Fix(buildcontroller): stamp app.kubernetes.io/instance on build pods ([30e7294](https://github.com/sislelabs/kuso/commit/30e7294e2e5b751e01249c17f39e0029b99f6e34))
-- Fix(sec): buildcontroller refuses unmanaged-namespace KusoBuild CRs (Sec F-02) ([67a67bb](https://github.com/sislelabs/kuso/commit/67a67bb572c9f4853332dfad45878ebd09bae180))
-- Fix(buildcontroller,buildreaper): single-shot handler registration (Correct P0-3) ([fe4ea2e](https://github.com/sislelabs/kuso/commit/fe4ea2e0b04959dda47204275485bfc874a0c76f))
-- Fix(kube): RMW retry on env/addon/cron updates closes lost-write on 409 (Correct P0-2) ([fe990ff](https://github.com/sislelabs/kuso/commit/fe990ff937dcb836ab9c7f076d74ba7cb6eb6ed4))
-- Fix(install): restore managed-by label on the home namespace ([4cbe00d](https://github.com/sislelabs/kuso/commit/4cbe00d26b95d42a7c350478a48b6e6608451a46))
-- Fix(rbac): grant kuso-server serviceaccounts:create for in-process buildcontroller ([20b5f58](https://github.com/sislelabs/kuso/commit/20b5f58d69e14929d650fc79fda46ca97346a128))
-- Fix(install): chmod 0444 on admin password file so non-root kuso user can read ([74a8b9b](https://github.com/sislelabs/kuso/commit/74a8b9b577c0a5289651931356f83798b8d25789))
+- Fix(crd): add spec.internal to kusoservices schema ([be3ab76](https://github.com/sislelabs/kuso/commit/be3ab7650149e79c56beb6ec6e9e937d10d4af9d))
+- Fix(sec): drop pods/portforward from kuso-server RBAC + document the split (Sec F-07 partial) ([9771c91](https://github.com/sislelabs/kuso/commit/9771c9137bcfc593b47ab8ac47e164057e0cb029))
+- Fix(sec): validate static/buildpacks/image refs against shell injection (Sec F-03) ([1eddce3](https://github.com/sislelabs/kuso/commit/1eddce3dfe3a0eff725c11b92d4b2919420c8572))
+- Fix(buildcontroller): stamp app.kubernetes.io/instance on build pods ([a049f0f](https://github.com/sislelabs/kuso/commit/a049f0ff644dd1249bcc4cc3dbc33ad8a77d56cb))
+- Fix(sec): buildcontroller refuses unmanaged-namespace KusoBuild CRs (Sec F-02) ([1d2d9fc](https://github.com/sislelabs/kuso/commit/1d2d9fcfe1c323b18437ac2aa9d5282d418a7d29))
+- Fix(buildcontroller,buildreaper): single-shot handler registration (Correct P0-3) ([ad5b27a](https://github.com/sislelabs/kuso/commit/ad5b27aea1bf30b8f221bab8c41b33a2759e337d))
+- Fix(kube): RMW retry on env/addon/cron updates closes lost-write on 409 (Correct P0-2) ([0da0655](https://github.com/sislelabs/kuso/commit/0da0655119447753c328d16008f14ff09bd498a3))
+- Fix(install): restore managed-by label on the home namespace ([a15a6a2](https://github.com/sislelabs/kuso/commit/a15a6a212b4837b12a8e420d74a949b591cfdb36))
+- Fix(rbac): grant kuso-server serviceaccounts:create for in-process buildcontroller ([7708ae8](https://github.com/sislelabs/kuso/commit/7708ae8523252b24f132db4b8291a5fd2f95a8ce))
+- Fix(install): chmod 0444 on admin password file so non-root kuso user can read ([6cd8529](https://github.com/sislelabs/kuso/commit/6cd852936c0305781ebfc9d3d2c1c9f3aa128ce3))
 
 ### 📝 Docs
-- Docs: pass-4 review reports (post-v0.10.0) ([678452b](https://github.com/sislelabs/kuso/commit/678452b342849a3a6741a69da0537d44968543f4))
+- Docs: pass-4 review reports (post-v0.10.0) ([ade1bf9](https://github.com/sislelabs/kuso/commit/ade1bf91b0b8e638bf7cd8b445efbc677b039d97))
 
 ### 🔨 Refactors
-- Refactor: drop more back-compat paths (HMAC auth, prisma-int64, env aliases) ([f74b59a](https://github.com/sislelabs/kuso/commit/f74b59aa3a4fc8f7fbfadc8916e5aaeacc6fef5f))
-- Refactor: drop back-compat paths obsoleted by v0.10 + single-tenant policy ([5075b03](https://github.com/sislelabs/kuso/commit/5075b03c38eaeee64c797ccfb0a611969818f1ed))
-- Refactor(db): introduce per-domain views over *DB (Arch P0-2 wedge) ([e8d4c7e](https://github.com/sislelabs/kuso/commit/e8d4c7e9f391f6ea25ed04a4d9fa081baa6c1777))
-- Refactor(projects): extract service→env propagation to propagate.go (P0-1 partial) ([1b65756](https://github.com/sislelabs/kuso/commit/1b657567656733110a3b3a06cf0c90c19aa5fe30))
-- Refactor(kube): owner-ref env + cron CRs to parent service (Arch P1-2) ([2974a35](https://github.com/sislelabs/kuso/commit/2974a35aff53d9f5f59e94dcc0eb57dc4fbfdb68))
-- Refactor(kube): route list-by-labels through informer cache (Arch P1-1) ([73ae542](https://github.com/sislelabs/kuso/commit/73ae54217bf286515a7ca12a5fd8c8269ea5f4fe))
-- Refactor(builds): extract pure helpers to refs.go (Arch P0-3 partial) ([ab7a53c](https://github.com/sislelabs/kuso/commit/ab7a53cd883db3cd5f555e3c01908cea3b7055e2))
+- Refactor: drop more back-compat paths (HMAC auth, prisma-int64, env aliases) ([cd0309d](https://github.com/sislelabs/kuso/commit/cd0309d8d8868dbc7b177d8838cdc0156c41ee89))
+- Refactor: drop back-compat paths obsoleted by v0.10 + single-tenant policy ([5861bfc](https://github.com/sislelabs/kuso/commit/5861bfc4589b789060d1032e1da45315d3a53efd))
+- Refactor(db): introduce per-domain views over *DB (Arch P0-2 wedge) ([554a662](https://github.com/sislelabs/kuso/commit/554a662d1bc9905ac6ff0d3b435aadd683b560a8))
+- Refactor(projects): extract service→env propagation to propagate.go (P0-1 partial) ([167a931](https://github.com/sislelabs/kuso/commit/167a931ed43937a8cebbf7804932f0f9f5267bd2))
+- Refactor(kube): owner-ref env + cron CRs to parent service (Arch P1-2) ([4838188](https://github.com/sislelabs/kuso/commit/483818871313f61987b1b608b1126386036912d0))
+- Refactor(kube): route list-by-labels through informer cache (Arch P1-1) ([5dfc7c1](https://github.com/sislelabs/kuso/commit/5dfc7c17ce7f0afea18a14c8648257b2ce61003d))
+- Refactor(builds): extract pure helpers to refs.go (Arch P0-3 partial) ([7413502](https://github.com/sislelabs/kuso/commit/7413502ddd39cff50ed978e545d59e337c1099f8))
 
 ### 🧪 Tests
-- Test(buildcontroller): leader gate + running-map dedup + instance-label pin (P1) ([80c4e22](https://github.com/sislelabs/kuso/commit/80c4e222f178a201829c30b6b62a8644a6d1c2d9))
-- Test(migration): cover import paths + extract interfaces (P1-5/P1-12) ([a909a26](https://github.com/sislelabs/kuso/commit/a909a26ef5b8d8534a7f238fe1757be972922d07))
+- Test(buildcontroller): leader gate + running-map dedup + instance-label pin (P1) ([aef4b95](https://github.com/sislelabs/kuso/commit/aef4b953714e3a53bda5253cb11d403aba9737cb))
+- Test(migration): cover import paths + extract interfaces (P1-5/P1-12) ([6372a50](https://github.com/sislelabs/kuso/commit/6372a50803f75fa4d91baf5361b8ba7b4c33ff3b))
 
 ## [0.10.0] — 2026-05-13
 
 ### Other
-- Build(server): lay out workspace modules in Docker build context ([80567cc](https://github.com/sislelabs/kuso/commit/80567cc5d7d9a01383724445f86f4486449d7101))
-- Build(server): bump go builder image to 1.26 (matches go.mod requirement) ([8ee5a98](https://github.com/sislelabs/kuso/commit/8ee5a983c711cd33c252c60b4e9036bb8b64c387))
-- Ux(addon): dirty tracking + unified SaveBar in AddonOverlay (UX P0) ([b01f92b](https://github.com/sislelabs/kuso/commit/b01f92bbcfc14b5b0de74b872a7410a03fee93c8))
-- Ux(project): honour ?tab= query param when opening overlay (UX P0) ([3bbd28f](https://github.com/sislelabs/kuso/commit/3bbd28f0d1e3c888e417b43788de568bee5b5492))
-- Ux(P2 polish): SaveBar swallows promise rejections, /welcome handles non-admin GH (P2 batch) ([0d807ee](https://github.com/sislelabs/kuso/commit/0d807eed62cfa048ec00ee2a5ab99d10902cbdfe))
-- Ux(overlay): scroll active tab into view on change, not every render (U-P1-I) ([2107563](https://github.com/sislelabs/kuso/commit/2107563e17d4f2995b3578a04e69c2118a75d599))
-- Ux(overlay): surface saveError inline on the unified SaveBar (U-P1-H) ([ae6ac66](https://github.com/sislelabs/kuso/commit/ae6ac66aa4f0bb5f095bcb3e408dccea08658deb))
-- Ux(service-logs): replace 'live tail' with honest 10s-poll copy (U-P1-G) ([ce5d3c4](https://github.com/sislelabs/kuso/commit/ce5d3c4921aa25c9908a89859c176c4a474d3d21))
-- Ux(projects/new): wire restoreFormDraft for post-login restore (U-P1-F) ([fdc3f0d](https://github.com/sislelabs/kuso/commit/fdc3f0de6cceed4f716bf1787baaaa359b045c1d))
-- Ux(logs): add scroll-pause indicator + jump-to-live affordance (U-P1-E) ([93e8266](https://github.com/sislelabs/kuso/commit/93e8266a32b9bdb67d1bde0a13d71554c6d215a2))
-- Ux(welcome): rescue Step 2 dead end with explicit CTAs (U-P1-D) ([cb4201f](https://github.com/sislelabs/kuso/commit/cb4201f7c2292231487660e48bc4cdfd78c11f4f))
-- A11y(projects): add health aria-label to project-card live counter (U-P1-C) ([a517a25](https://github.com/sislelabs/kuso/commit/a517a252a7e946e2a6376b5f99becac7a6e8089f))
-- Ux(settings): show Activity tile for audit:read, not settings:admin (U-P1-B) ([bc605fa](https://github.com/sislelabs/kuso/commit/bc605fa0b91e4af678640e2e1a0781c900ea8b7c))
-- Ux(variables): wire EnvVarsEditor save/discard into overlay SaveBar (U-P0-D) ([8325b52](https://github.com/sislelabs/kuso/commit/8325b52ef5a17cd26a8988cb99986fa97f869d29))
-- Ux(projects): break /welcome redirect loop via sessionStorage memo (U-P0-C) ([318afc9](https://github.com/sislelabs/kuso/commit/318afc9651c88add1ad920419810a7b3ae3dd87b))
-- Ux(welcome): add Step 3 deploy CTA, stop dumping users on empty canvas (U-P0-A) ([e3a8c20](https://github.com/sislelabs/kuso/commit/e3a8c20bcbe8729ca9b0358640e1cd43dee26f67))
+- Build(server): lay out workspace modules in Docker build context ([8126912](https://github.com/sislelabs/kuso/commit/81269120f7523ff44337bb51f51c97f8dec02894))
+- Build(server): bump go builder image to 1.26 (matches go.mod requirement) ([95d2554](https://github.com/sislelabs/kuso/commit/95d2554bd2936c36cc1b86700848d102bd09390a))
+- Ux(addon): dirty tracking + unified SaveBar in AddonOverlay (UX P0) ([acdb593](https://github.com/sislelabs/kuso/commit/acdb593cc9e1ed3d3d6d6a3541e0f56fa3a29067))
+- Ux(project): honour ?tab= query param when opening overlay (UX P0) ([4f331c0](https://github.com/sislelabs/kuso/commit/4f331c0cfe1d7c54c06215b429493e383c2c6171))
+- Ux(P2 polish): SaveBar swallows promise rejections, /welcome handles non-admin GH (P2 batch) ([e75d8b2](https://github.com/sislelabs/kuso/commit/e75d8b2c148664cac0d929d31d49b5532a4f417d))
+- Ux(overlay): scroll active tab into view on change, not every render (U-P1-I) ([acefcae](https://github.com/sislelabs/kuso/commit/acefcae24cbf306aa691f34964a3da43726a8861))
+- Ux(overlay): surface saveError inline on the unified SaveBar (U-P1-H) ([68c0c35](https://github.com/sislelabs/kuso/commit/68c0c350d65e50f6f503d4af76a84d48971be0ba))
+- Ux(service-logs): replace 'live tail' with honest 10s-poll copy (U-P1-G) ([da74fb2](https://github.com/sislelabs/kuso/commit/da74fb28c69ec75050a88f6b2e61bdcbc920c050))
+- Ux(projects/new): wire restoreFormDraft for post-login restore (U-P1-F) ([e438880](https://github.com/sislelabs/kuso/commit/e438880c8d265582605b824893186f8f3bdccaca))
+- Ux(logs): add scroll-pause indicator + jump-to-live affordance (U-P1-E) ([3e3f86c](https://github.com/sislelabs/kuso/commit/3e3f86c0e0caacd2bd0ac346ac8c1de0a66655b9))
+- Ux(welcome): rescue Step 2 dead end with explicit CTAs (U-P1-D) ([8d5ca65](https://github.com/sislelabs/kuso/commit/8d5ca65c0f36f9dad4cba0e67648d398851087db))
+- A11y(projects): add health aria-label to project-card live counter (U-P1-C) ([dfc9f32](https://github.com/sislelabs/kuso/commit/dfc9f32fe3fb59f9678ce2681c36cf8d944e3a06))
+- Ux(settings): show Activity tile for audit:read, not settings:admin (U-P1-B) ([64b77ec](https://github.com/sislelabs/kuso/commit/64b77ec3860372210fb2b2b262a3309e5025b302))
+- Ux(variables): wire EnvVarsEditor save/discard into overlay SaveBar (U-P0-D) ([28ed0d5](https://github.com/sislelabs/kuso/commit/28ed0d5e36dd691b4db73c5b228430224daebd87))
+- Ux(projects): break /welcome redirect loop via sessionStorage memo (U-P0-C) ([d4e5f77](https://github.com/sislelabs/kuso/commit/d4e5f77b67e6b15f40e91c14058c0a595d7b17e8))
+- Ux(welcome): add Step 3 deploy CTA, stop dumping users on empty canvas (U-P0-A) ([5dd2724](https://github.com/sislelabs/kuso/commit/5dd2724a279e06601c5d01c91812efdc417eb10b))
 
 ### ✨ Features
-- Feat(buildcontroller): render KusoBuild → Job in-process, retire helm path (D-01) ([be66c12](https://github.com/sislelabs/kuso/commit/be66c12fd45266479992edb007833b300cde0687))
-- Feat(buildreaper): watch KusoBuild done-transitions, reap helm secrets (D-01 partial) ([0d102c1](https://github.com/sislelabs/kuso/commit/0d102c1ea3232e67a0afdcf1b4e1c7fa2e9cbbde))
-- Feat(coolify-import): build commit endpoint + wizard commit step (U-P0-B) ([2f55270](https://github.com/sislelabs/kuso/commit/2f5527045f7392b197ddc641484bfbc44f3de17d))
-- Feat(web): guided onboarding wizard at /welcome (U-P0-2) ([f8c71f1](https://github.com/sislelabs/kuso/commit/f8c71f19791c81af9972700b1c557337124d4132))
-- Feat(import): Coolify import preview endpoint + wizard skeleton (U-P0-1) ([2bb386f](https://github.com/sislelabs/kuso/commit/2bb386feffdf23864887d191e2cd79e134540f1d))
-- Feat(web): audit log UI under /settings/activity (U-P0-3) ([2b67f2f](https://github.com/sislelabs/kuso/commit/2b67f2fb6ed09539c2242f56c19c0e2e36b97469))
+- Feat(buildcontroller): render KusoBuild → Job in-process, retire helm path (D-01) ([40d61e0](https://github.com/sislelabs/kuso/commit/40d61e0907ead886b89c3ef5ce4e71a3dd992f5d))
+- Feat(buildreaper): watch KusoBuild done-transitions, reap helm secrets (D-01 partial) ([12a38b4](https://github.com/sislelabs/kuso/commit/12a38b43661b7471af111c4f0bb1bbcee950cc33))
+- Feat(coolify-import): build commit endpoint + wizard commit step (U-P0-B) ([9dab547](https://github.com/sislelabs/kuso/commit/9dab547c9444b121cb1727d6d35b0e6fee41bccc))
+- Feat(web): guided onboarding wizard at /welcome (U-P0-2) ([f723803](https://github.com/sislelabs/kuso/commit/f72380394882ebaf95b3623d0eaef2f666537dc0))
+- Feat(import): Coolify import preview endpoint + wizard skeleton (U-P0-1) ([8cda6d7](https://github.com/sislelabs/kuso/commit/8cda6d736ecbdf7e2d65f7fc19cd03e7d64842ea))
+- Feat(web): audit log UI under /settings/activity (U-P0-3) ([6dd421b](https://github.com/sislelabs/kuso/commit/6dd421b8bb1fd9a3344f2325b4f5cffe00e2f55e))
 
 ### 🐛 Bug Fixes
-- Fix(coolify-import): conditional https:// prefix on GitRepository (Correct F-17) ([78b67fe](https://github.com/sislelabs/kuso/commit/78b67fefdfdf381a1a530c89f1b75afcec356eb2))
-- Fix(projects): delta-ops retry on helm-operator conflict (Correct F-03) ([7b6cb4e](https://github.com/sislelabs/kuso/commit/7b6cb4ec697646fb22a863d133ae11c80771ac32))
-- Fix(notify): wrap INSERT+cap-prune in one transaction (Correct F-01) ([8179a6d](https://github.com/sislelabs/kuso/commit/8179a6d6779b926e088b2f1bc8112053f6a1ef88))
-- Fix(sec): NetworkPolicy gates BuildKit on kuso-managed namespace label (Sec P0-3) ([3cc6c57](https://github.com/sislelabs/kuso/commit/3cc6c57053ad5c3db2c24edd9d6964ea3a90af84))
-- Fix(sec): honour X-Forwarded-* in invite URL only from trusted proxies (Sec P1-2) ([06d4909](https://github.com/sislelabs/kuso/commit/06d49098a7c4f2371894b2684329bb2df1e4e2d0))
-- Fix(sec): validate repo.path against shell-injection (Sec P1-1) ([d7918f6](https://github.com/sislelabs/kuso/commit/d7918f65c63a42035fe6c2d17dd1338ad87d9862))
-- Fix(sec): default KUSO_REQUIRE_SIGNATURES=true in install.sh (Sec P0-2) ([fab7cc8](https://github.com/sislelabs/kuso/commit/fab7cc8afa0d4b06529da5b4a89fa66f6320ad85))
-- Fix(sec): gate POST /api/system/update on system:update perm (Sec P0-1) ([8491247](https://github.com/sislelabs/kuso/commit/849124701da5ba84f307f29d031b82a3268bc0e9))
-- Fix(server): schema-drift surfaces via readyz, refuses writes (A-P0-3) ([3782c75](https://github.com/sislelabs/kuso/commit/3782c7585c47309ab9a1df647d65e243f12de0a9))
-- Fix(security): generic Coolify error response (S-P2-1) ([e92493f](https://github.com/sislelabs/kuso/commit/e92493fff0ec6c4af557e0c1049da2090b8abb2c))
-- Fix(security): label-selector concat sites → kube.LabelSelector (S-P1-3) ([445a6ec](https://github.com/sislelabs/kuso/commit/445a6ecfa94891edd55bc798fe25baaef42c7d8d))
-- Fix(updater): honour requireSignatures on ErrUnsignedNoKey (S-P1-1) ([3d0cfb6](https://github.com/sislelabs/kuso/commit/3d0cfb66967cff2b365838023482112cacc2c4cd))
-- Fix(security): SSRF guard on Coolify importer + shared httpx (S-P1-2) ([25dc58d](https://github.com/sislelabs/kuso/commit/25dc58da274413a2806cfdd7429e064a37965a8e))
-- Fix(db): cap project IN-clause length in ListNotificationEventsForProjects (B8) ([7f14d2a](https://github.com/sislelabs/kuso/commit/7f14d2abe62503fff1dbc378008c28fccd064c19))
-- Fix(handlers): pass ResponseWriter to MaxBytesReader (B7 from followup) ([8bb54ae](https://github.com/sislelabs/kuso/commit/8bb54ae9479613a0c085a79002848697136715b7))
-- Fix(coolify): plumb ctx through client + cap response body (B4, B5) ([d7f3617](https://github.com/sislelabs/kuso/commit/d7f3617c2f580fffac87d7e55c67aad38786d754))
-- Fix(projects): hoist KusoProject fetch out of per-env loop (B3 from followup) ([ce43778](https://github.com/sislelabs/kuso/commit/ce437786983eff348336d53de9b5d4014e2d6932))
-- Fix(projects): hold per-service mutex in SetEnvWithOpts (B2 from followup) ([da0796a](https://github.com/sislelabs/kuso/commit/da0796a9976f2852147d432c06c9327a7c74c14e))
-- Fix(backup): defer cancel() in cleanup path (B1 from followup review) ([f4dcf89](https://github.com/sislelabs/kuso/commit/f4dcf89cd4716fe1e635921dd6147e0c3c2c1280))
-- Fix(build): bake env-detect image with rg+jq preinstalled (S-P2-3) ([763e4d9](https://github.com/sislelabs/kuso/commit/763e4d9a3f3bccffc17ec9f79a0e4d81fbfb3979))
-- Fix(projects): single chokepoint for service→env propagation (A-P0-3) ([19d744b](https://github.com/sislelabs/kuso/commit/19d744b97a1634452ccbaead3192944fd30e9b6d))
-- Fix(web): unified overlay SaveBar via useOverlayDirty (U-P1-1) ([fc8c3c2](https://github.com/sislelabs/kuso/commit/fc8c3c24a86649be8826501b1a71872032ad7fcd))
-- Fix(web): CommandPalette indexes env vars + service actions (U-P2-8) ([3fc0310](https://github.com/sislelabs/kuso/commit/3fc0310e63fbe07e2e1cc0aa0181e976624f1517))
-- Fix(web): EnvironmentSwitcher to Popover+Command primitive (U-P2-1) ([3142746](https://github.com/sislelabs/kuso/commit/3142746069badf0b9f75167935a2ab79983a79d7))
-- Fix(web): kebab affordance on canvas nodes (U-P2-7) ([d086507](https://github.com/sislelabs/kuso/commit/d086507acd76620d19bdf04f58e0748b3eb2b03f))
-- Fix(web): scope mobile interstitial to settings pages (U-P2-3) ([156002c](https://github.com/sislelabs/kuso/commit/156002c801a7ef137524a563080eebbdc2210c0a))
-- Fix(web): split overlay drift chip into state pill + diagnostic (U-P2-9) ([fa8e559](https://github.com/sislelabs/kuso/commit/fa8e559213adc639580224b37530f1ac631012a0))
-- Fix(web): explain "fresh addons" inline on non-prod banner (U-P2-2) ([ea734c3](https://github.com/sislelabs/kuso/commit/ea734c34c0a4d1205a3c7c94c845e9dcc4808fd9))
-- Fix(web): pin Settings tab on service overlay (U-P1-2) ([f6909b0](https://github.com/sislelabs/kuso/commit/f6909b0ff5e65b7c71a35389405898b8ba29492b))
-- Fix(notify): non-admin notifications bell with project-scoped feed (U-P1-4) ([36e754c](https://github.com/sislelabs/kuso/commit/36e754cf228191071c11b1eb874b4ef32f06cf1b))
-- Fix(web): locked settings cards explain how to unlock (U-P1-7) ([e2f6012](https://github.com/sislelabs/kuso/commit/e2f60128e4e303a8e2356c2defafd7d9596b53d9))
-- Fix(web): per-project Settings cog in TopNav (U-P1-8) ([64fbaa5](https://github.com/sislelabs/kuso/commit/64fbaa553c322757e0e2887a4c36b707ffe9bb10))
-- Fix(web): hover-revealed service URL on project cards (U-P1-10) ([3f4bf80](https://github.com/sislelabs/kuso/commit/3f4bf801b3edf8a727114765c465606022d98209))
-- Fix(web): partial-down + zero-live colors on project cards (U-P1-5) ([f9d8599](https://github.com/sislelabs/kuso/commit/f9d859972d16a12fba2df95fbb507a7fab0fb23e))
-- Fix(web): Add addon CTA on empty project (U-P1-3) ([e10b490](https://github.com/sislelabs/kuso/commit/e10b490e736affdf3c0e1ef7108a7c85e2a60368))
-- Fix(web): surface previews toggle on /projects/new (U-P1-6) ([7fd1de0](https://github.com/sislelabs/kuso/commit/7fd1de0dc2ea632a7d2e152f1f1868b763240380))
-- Fix(web): description field on /projects/new (U-P2-4) ([5496f9d](https://github.com/sislelabs/kuso/commit/5496f9dd0cd59bd4a5b3b2305341b191d247b112))
-- Fix(web): replace <service> placeholder in /projects/new URL preview (U-P2-5) ([b7de4a9](https://github.com/sislelabs/kuso/commit/b7de4a9684de41e515c2895e9daa5c1799bcf832))
-- Fix(web): gate Updates settings card on SettingsAdmin (U-P2-6) ([d819163](https://github.com/sislelabs/kuso/commit/d8191630b581ac23c90ab508af0cefedae3f62bb))
-- Fix(review): release signing, persistent rate limit, schema check + 5 more ([d15f720](https://github.com/sislelabs/kuso/commit/d15f720bdf4d45bef877b46460738ecb293ef794))
-- Fix(review): architecture extracts + 8 more P1/P2 findings ([f3e852b](https://github.com/sislelabs/kuso/commit/f3e852b5bc6aa64f13b377ba9c96ee6ee7487c0b))
-- Fix(review): land P0 review findings + 6 P1/P2 fixes ([6620e66](https://github.com/sislelabs/kuso/commit/6620e66451d85786f83ebceea69ff84ccb5be5ec))
-- Fix(addon-sql): stop wide tables from blowing out the overlay ([9dacc6f](https://github.com/sislelabs/kuso/commit/9dacc6f5c3c016e6d7fd5a7ba3de8f683ab4066c))
+- Fix(coolify-import): conditional https:// prefix on GitRepository (Correct F-17) ([93d963e](https://github.com/sislelabs/kuso/commit/93d963e689da39a672502c7622c9d500d6537595))
+- Fix(projects): delta-ops retry on helm-operator conflict (Correct F-03) ([25004fa](https://github.com/sislelabs/kuso/commit/25004faf563e126b04c9a02605ce44e385328d7e))
+- Fix(notify): wrap INSERT+cap-prune in one transaction (Correct F-01) ([13018d2](https://github.com/sislelabs/kuso/commit/13018d20f1246b7e948f8c4c89dde11a3de60722))
+- Fix(sec): NetworkPolicy gates BuildKit on kuso-managed namespace label (Sec P0-3) ([56f28b0](https://github.com/sislelabs/kuso/commit/56f28b03988e13c15e253e5e607ec116df07b619))
+- Fix(sec): honour X-Forwarded-* in invite URL only from trusted proxies (Sec P1-2) ([497c338](https://github.com/sislelabs/kuso/commit/497c338e4bcfad221ff1fc89b1f733648aff564e))
+- Fix(sec): validate repo.path against shell-injection (Sec P1-1) ([d834926](https://github.com/sislelabs/kuso/commit/d8349266037c8741c04f0f08e8eba86f0e97c7b8))
+- Fix(sec): default KUSO_REQUIRE_SIGNATURES=true in install.sh (Sec P0-2) ([5e14a99](https://github.com/sislelabs/kuso/commit/5e14a99398d6cc9ac38783ae986ee79890ef35dc))
+- Fix(sec): gate POST /api/system/update on system:update perm (Sec P0-1) ([10b91bf](https://github.com/sislelabs/kuso/commit/10b91bf2c16e5cb36d003829e93921276c01258c))
+- Fix(server): schema-drift surfaces via readyz, refuses writes (A-P0-3) ([756b5cf](https://github.com/sislelabs/kuso/commit/756b5cf933101237b0bd2d31f313f770b52aa098))
+- Fix(security): generic Coolify error response (S-P2-1) ([5f3de42](https://github.com/sislelabs/kuso/commit/5f3de42c4903677f6f111531740dd26e1ed4eab6))
+- Fix(security): label-selector concat sites → kube.LabelSelector (S-P1-3) ([433954c](https://github.com/sislelabs/kuso/commit/433954c7edc46b88a783d8c6ac783fdd20598a5d))
+- Fix(updater): honour requireSignatures on ErrUnsignedNoKey (S-P1-1) ([21fd148](https://github.com/sislelabs/kuso/commit/21fd148a30e1d90ad2867b48fad306412afe658b))
+- Fix(security): SSRF guard on Coolify importer + shared httpx (S-P1-2) ([a928077](https://github.com/sislelabs/kuso/commit/a92807780dfb9b0a2e2bb452b1995d213cc3f736))
+- Fix(db): cap project IN-clause length in ListNotificationEventsForProjects (B8) ([61e576c](https://github.com/sislelabs/kuso/commit/61e576c984f913147eed804b0077edc3b8d66cbc))
+- Fix(handlers): pass ResponseWriter to MaxBytesReader (B7 from followup) ([30b9433](https://github.com/sislelabs/kuso/commit/30b94334533eff04e01a029622655c7a14f75e0b))
+- Fix(coolify): plumb ctx through client + cap response body (B4, B5) ([4504aac](https://github.com/sislelabs/kuso/commit/4504aacc0cab683ae4933e734978178b50ca3509))
+- Fix(projects): hoist KusoProject fetch out of per-env loop (B3 from followup) ([63f05bd](https://github.com/sislelabs/kuso/commit/63f05bdc84faa4697b2ab678dec610815c375f9d))
+- Fix(projects): hold per-service mutex in SetEnvWithOpts (B2 from followup) ([ceb252f](https://github.com/sislelabs/kuso/commit/ceb252fb46566241e57ed9b8efecfcbb84ab1892))
+- Fix(backup): defer cancel() in cleanup path (B1 from followup review) ([f80ee92](https://github.com/sislelabs/kuso/commit/f80ee92271b9acde638e7f5262a9bcc10d4e17cb))
+- Fix(build): bake env-detect image with rg+jq preinstalled (S-P2-3) ([3636e78](https://github.com/sislelabs/kuso/commit/3636e780f067b6d8b012cbfd70dccdab139cc372))
+- Fix(projects): single chokepoint for service→env propagation (A-P0-3) ([e78c7f2](https://github.com/sislelabs/kuso/commit/e78c7f26c9cbdfa5e3ea05a7e25547a0997bc1fc))
+- Fix(web): unified overlay SaveBar via useOverlayDirty (U-P1-1) ([000de18](https://github.com/sislelabs/kuso/commit/000de18c00893fd2d35b69f27e993dfde3abcfa6))
+- Fix(web): CommandPalette indexes env vars + service actions (U-P2-8) ([e43c4b7](https://github.com/sislelabs/kuso/commit/e43c4b76177ef9ed57426de4c7556f53ad7f74d4))
+- Fix(web): EnvironmentSwitcher to Popover+Command primitive (U-P2-1) ([cf40661](https://github.com/sislelabs/kuso/commit/cf406619e65c337d0bf480633be97eacbc00599d))
+- Fix(web): kebab affordance on canvas nodes (U-P2-7) ([fb57dc1](https://github.com/sislelabs/kuso/commit/fb57dc1ab73bbe68ce88507ed61c868cb7c8bd31))
+- Fix(web): scope mobile interstitial to settings pages (U-P2-3) ([12fdc19](https://github.com/sislelabs/kuso/commit/12fdc1918bde25e95aa87820be8aabff9f3501e6))
+- Fix(web): split overlay drift chip into state pill + diagnostic (U-P2-9) ([abdff44](https://github.com/sislelabs/kuso/commit/abdff44448cb7d356613a0484c38fa10a3b746b5))
+- Fix(web): explain "fresh addons" inline on non-prod banner (U-P2-2) ([ca655bd](https://github.com/sislelabs/kuso/commit/ca655bd92e6e00ce0dd4a346f8ed408550129444))
+- Fix(web): pin Settings tab on service overlay (U-P1-2) ([9afb982](https://github.com/sislelabs/kuso/commit/9afb982e8427afe94b762f0d9a70f890ad77bc6e))
+- Fix(notify): non-admin notifications bell with project-scoped feed (U-P1-4) ([cc1c3f0](https://github.com/sislelabs/kuso/commit/cc1c3f0b460a21de8364c25b8502edccf65129d4))
+- Fix(web): locked settings cards explain how to unlock (U-P1-7) ([59197f5](https://github.com/sislelabs/kuso/commit/59197f5ed109a2d950e6aa2621a79218a7a04a03))
+- Fix(web): per-project Settings cog in TopNav (U-P1-8) ([e623a2b](https://github.com/sislelabs/kuso/commit/e623a2b461c5118c14ada1d578b7f2c0abf8b43b))
+- Fix(web): hover-revealed service URL on project cards (U-P1-10) ([e962a3f](https://github.com/sislelabs/kuso/commit/e962a3f1d8b071cfc0e0202d8c14117781103ec5))
+- Fix(web): partial-down + zero-live colors on project cards (U-P1-5) ([4920356](https://github.com/sislelabs/kuso/commit/492035687395342a2d74f314e963bb50ea936f1b))
+- Fix(web): Add addon CTA on empty project (U-P1-3) ([d23c08c](https://github.com/sislelabs/kuso/commit/d23c08c9d2e22b67f1b732ccae04879317c8def7))
+- Fix(web): surface previews toggle on /projects/new (U-P1-6) ([51ddccc](https://github.com/sislelabs/kuso/commit/51ddcccde5211ef6793ba5bbb4fcf51540994757))
+- Fix(web): description field on /projects/new (U-P2-4) ([3617517](https://github.com/sislelabs/kuso/commit/3617517d9bf5221f73e2753717a5b01a0b498c90))
+- Fix(web): replace <service> placeholder in /projects/new URL preview (U-P2-5) ([a54a33a](https://github.com/sislelabs/kuso/commit/a54a33adebfdc595548b113daed5ceba29c5b408))
+- Fix(web): gate Updates settings card on SettingsAdmin (U-P2-6) ([fd31248](https://github.com/sislelabs/kuso/commit/fd3124835eff465a09ae873848ce202d8593a5ac))
+- Fix(review): release signing, persistent rate limit, schema check + 5 more ([94f637e](https://github.com/sislelabs/kuso/commit/94f637e585781d66bdea6d3429fa7100c7628a6a))
+- Fix(review): architecture extracts + 8 more P1/P2 findings ([c579c33](https://github.com/sislelabs/kuso/commit/c579c33e9ed13cd84fecf54858e07971e6396a14))
+- Fix(review): land P0 review findings + 6 P1/P2 fixes ([5f229e3](https://github.com/sislelabs/kuso/commit/5f229e36d480e44306bd9579b1123e99e0a31506))
+- Fix(addon-sql): stop wide tables from blowing out the overlay ([26cc871](https://github.com/sislelabs/kuso/commit/26cc871a084fd91aea868e885baa2f363ccf215c))
 
 ### 📝 Docs
-- Docs(auth): correct misleading fail-open comment on RevocationChecker (Sec P1-4) ([9f4fc8b](https://github.com/sislelabs/kuso/commit/9f4fc8b9994c87a9076ba3f064d8ab0f87be624d))
-- Docs: pass-3 review reports ([780d9e4](https://github.com/sislelabs/kuso/commit/780d9e45546a487196b5c2514acb7536323160f7))
-- Docs: schema-migration recipe + release.sh nudge (A-P1-5) ([d30554c](https://github.com/sislelabs/kuso/commit/d30554ca59141d2451072c8416c95254a3f6b0b6))
-- Docs: P2 security polish — env-detect tag note + ListInstallations scope (P2 batch) ([8862b09](https://github.com/sislelabs/kuso/commit/8862b09b52f5e8500c9cca7f4ff8cef5e05b40d9))
+- Docs(auth): correct misleading fail-open comment on RevocationChecker (Sec P1-4) ([dd5c9a3](https://github.com/sislelabs/kuso/commit/dd5c9a3fa6e2f3959fd53aef706675027085108e))
+- Docs: pass-3 review reports ([8ff705d](https://github.com/sislelabs/kuso/commit/8ff705de07ac7e50275e926e4e5f077e5ae2ce37))
+- Docs: schema-migration recipe + release.sh nudge (A-P1-5) ([40b3a0f](https://github.com/sislelabs/kuso/commit/40b3a0f697475c0ff83aa2abbcef5e4810a0fe3a))
+- Docs: P2 security polish — env-detect tag note + ListInstallations scope (P2 batch) ([b1acbff](https://github.com/sislelabs/kuso/commit/b1acbff3b5bfc9225656ac8ccce1fb7dc14cbce8))
 
 ### 🔨 Refactors
-- Refactor(api): fill out apiv1 with service + addon + env DTOs (A-01) ([b09ff98](https://github.com/sislelabs/kuso/commit/b09ff987b3fdcffd5eec6d2756874abd4e825b33))
-- Refactor(import): extract internal/migration service from handler (B-01) ([11bbdde](https://github.com/sislelabs/kuso/commit/11bbddeca744319896512d816d83f51299f4cc99))
-- Refactor(coolify): promote mapping helpers to shared module (A-04) ([e097cd6](https://github.com/sislelabs/kuso/commit/e097cd6223ab9cbf2a414e8ddb5a32cdcdb5cce6))
-- Refactor(architecture P2): rename nodes→nodeshape, sweep stale propagator refs (P2 batch) ([ad49e33](https://github.com/sislelabs/kuso/commit/ad49e330486a25c52dca163f3fb4601182679d31))
-- Refactor(server): handlers decode POST/PATCH projects via apiv1 (A-P1-4) ([1c3c526](https://github.com/sislelabs/kuso/commit/1c3c526614eed587d94387839dad5a06c44ff8f0))
-- Refactor(coolify): extract to shared workspace module (A-P0-1 from followup) ([4e710e5](https://github.com/sislelabs/kuso/commit/4e710e5204d3d96d08e1454d24d82722eb8b0c96))
-- Refactor(projects): delete unused facades.go (A-P1-3 from followup) ([9423b54](https://github.com/sislelabs/kuso/commit/9423b5419f8c72c14f646ab3e3881bf22f023775))
-- Refactor(projects): delete invalidateDescribe shim (A-P1-2 from followup) ([a00e3c2](https://github.com/sislelabs/kuso/commit/a00e3c28daf0ac2730e85a58a7becd2b5eda3793))
-- Refactor(projects): delete dead per-field propagators (B6 from followup) ([a3aab80](https://github.com/sislelabs/kuso/commit/a3aab80b4c898af8db49ab06d0ab2a3f518d0690))
-- Refactor(projects): introduce ProjectAPI / ServiceAPI / EnvironmentAPI facades (A-P1-1) ([eb50117](https://github.com/sislelabs/kuso/commit/eb50117e46a86070d0a59fe788be52d2c9e4efd5))
-- Refactor(api): extract shared apiv1 DTO module (A-P1-3) ([472c2cd](https://github.com/sislelabs/kuso/commit/472c2cd2f09ca88cf98802e70cb9729bbcc4ac44))
-- Refactor(http): extract mountAuthenticatedRoutes out of NewRouter (A-P1-2) ([d6b25cc](https://github.com/sislelabs/kuso/commit/d6b25cc79420a81ab53dbc09503d43b6f2212dba))
-- Refactor(web): move shared-secrets API calls into features/ (A-P1-8) ([05737ce](https://github.com/sislelabs/kuso/commit/05737ce7cb9cfbef74c32bea1ea579a2220c9e7a))
+- Refactor(api): fill out apiv1 with service + addon + env DTOs (A-01) ([684a316](https://github.com/sislelabs/kuso/commit/684a316dd044b773cf97864d9f5b771d4bc34974))
+- Refactor(import): extract internal/migration service from handler (B-01) ([f96c5ef](https://github.com/sislelabs/kuso/commit/f96c5ef5293a5005190c57cc4bb8fce04120a23b))
+- Refactor(coolify): promote mapping helpers to shared module (A-04) ([92b805c](https://github.com/sislelabs/kuso/commit/92b805c6bc8a207d340a774346ea7ec1c5bb1d3a))
+- Refactor(architecture P2): rename nodes→nodeshape, sweep stale propagator refs (P2 batch) ([0ecb469](https://github.com/sislelabs/kuso/commit/0ecb469d80ac78c519b45545e6af626e0227cdad))
+- Refactor(server): handlers decode POST/PATCH projects via apiv1 (A-P1-4) ([bb01897](https://github.com/sislelabs/kuso/commit/bb01897a627cf0c199713172a64217ed2279ccd2))
+- Refactor(coolify): extract to shared workspace module (A-P0-1 from followup) ([19479d5](https://github.com/sislelabs/kuso/commit/19479d5eefb19c27dd3f01f802fde11d94a94674))
+- Refactor(projects): delete unused facades.go (A-P1-3 from followup) ([d1cdf8c](https://github.com/sislelabs/kuso/commit/d1cdf8ca442885490a20fa4074939211f79cd853))
+- Refactor(projects): delete invalidateDescribe shim (A-P1-2 from followup) ([60e3d40](https://github.com/sislelabs/kuso/commit/60e3d40a176d50a5cfa40e532cdcb0c11b267e86))
+- Refactor(projects): delete dead per-field propagators (B6 from followup) ([8b454df](https://github.com/sislelabs/kuso/commit/8b454dfc4cece4b46d9633885cc54c46373a0528))
+- Refactor(projects): introduce ProjectAPI / ServiceAPI / EnvironmentAPI facades (A-P1-1) ([fd073e3](https://github.com/sislelabs/kuso/commit/fd073e36e98aeba5a13d218670add4ea93e95b81))
+- Refactor(api): extract shared apiv1 DTO module (A-P1-3) ([9f42bd7](https://github.com/sislelabs/kuso/commit/9f42bd70d6490d56336daaeb7ff9bcc9f4364486))
+- Refactor(http): extract mountAuthenticatedRoutes out of NewRouter (A-P1-2) ([b8057d9](https://github.com/sislelabs/kuso/commit/b8057d9586c450323f286a1a7458f50a1f115b95))
+- Refactor(web): move shared-secrets API calls into features/ (A-P1-8) ([42d1b22](https://github.com/sislelabs/kuso/commit/42d1b223d5f8fed925871b71eae3e9e9b7d52f32))
 
 ## [0.9.79] — 2026-05-11
 
 ### Other
-- Ux(service-settings): drop "test access" button + style Internal-only as toggle ([20679e3](https://github.com/sislelabs/kuso/commit/20679e3ef2ab0a374bca3443e76d44cd108f1681))
+- Ux(service-settings): drop "test access" button + style Internal-only as toggle ([ce37a1d](https://github.com/sislelabs/kuso/commit/ce37a1d42ee619129744895cca7f60aa7ce10c39))
 
 ## [0.9.78] — 2026-05-11
 
 ### ✨ Features
-- Feat: security hardening + project export/import + CLI parity ([dd2bb08](https://github.com/sislelabs/kuso/commit/dd2bb0860a04774e009b92f323d4a1fc82896d1f))
+- Feat: security hardening + project export/import + CLI parity ([b3f5f73](https://github.com/sislelabs/kuso/commit/b3f5f738cb36af74810ff7de84e0130fc7991138))
 
 ### 🐛 Bug Fixes
-- Fix(updater): graceful default for unsigned-no-key state ([b5d54cc](https://github.com/sislelabs/kuso/commit/b5d54cc38bc58d5350e7bc1e2ae774eb615591b0))
+- Fix(updater): graceful default for unsigned-no-key state ([d852342](https://github.com/sislelabs/kuso/commit/d8523420fa3f7590d3dfa58bc697c55cfe7266f2))
 
 ## [0.9.77] — 2026-05-11
 
 ### Other
-- Ux: trim user dropdown + alpha-sort env vars ([872c825](https://github.com/sislelabs/kuso/commit/872c8254f390c9c9fb0e253c7d7f58e5553acd3e))
+- Ux: trim user dropdown + alpha-sort env vars ([0e3c90b](https://github.com/sislelabs/kuso/commit/0e3c90b0ddc9f2a800315f6424b40675e0338132))
 
 ## [0.9.76] — 2026-05-11
 
 ### Other
-- Ux(settings): tighter Source + Build rows ([3301a20](https://github.com/sislelabs/kuso/commit/3301a2076b348f8244aedaf4d3a5c2e1446ae3cf))
+- Ux(settings): tighter Source + Build rows ([0487477](https://github.com/sislelabs/kuso/commit/0487477ab158837c32bec9d73a3c7c7e43093f3f))
 
 ## [0.9.75] — 2026-05-11
 
 ### ✨ Features
-- Feat(github): one-click "Sign in with GitHub" provisioning for services ([d13cb5b](https://github.com/sislelabs/kuso/commit/d13cb5b8b7a75da3bf68991c1e81b2600c5f6812))
+- Feat(github): one-click "Sign in with GitHub" provisioning for services ([65c11a7](https://github.com/sislelabs/kuso/commit/65c11a7d4c7b6263a6bd3a6c9b427e20f9e3ba0c))
 
 ### 🐛 Bug Fixes
-- Fix(builds): poll every 5s, not 30s — BuildKit warm-cache builds completed in <30s so the poller's first tick saw 'succeeded' without ever observing 'running'. UI showed PENDING all the way through despite logs streaming. ([de32a74](https://github.com/sislelabs/kuso/commit/de32a74418ff29d5b91436f55ede8ff1b569dd83))
+- Fix(builds): poll every 5s, not 30s — BuildKit warm-cache builds completed in <30s so the poller's first tick saw 'succeeded' without ever observing 'running'. UI showed PENDING all the way through despite logs streaming. ([723a600](https://github.com/sislelabs/kuso/commit/723a600ea8c9e69407ec23dfe1bcd06abaaa838d))
 
 ## [0.9.74] — 2026-05-11
 
 ### Other
-- Ux(canvas): pulse on pending/queued builds too, not just running ([db5dc7a](https://github.com/sislelabs/kuso/commit/db5dc7a85b94fb0e64bbc076f121d8f9b458d03a))
+- Ux(canvas): pulse on pending/queued builds too, not just running ([e4943c6](https://github.com/sislelabs/kuso/commit/e4943c65599b84261f1e56b4ab686d6e92f217b7))
 
 ## [0.9.73] — 2026-05-11
 
 ### Other
-- Build: long-lived shared BuildKit daemon — Coolify-style architecture ([a060ef7](https://github.com/sislelabs/kuso/commit/a060ef7f005a6dd002d1748d728f330dd5076e30))
-- Build: swap kaniko for moby/buildkit:rootless ([fdc8f70](https://github.com/sislelabs/kuso/commit/fdc8f70a13e09a21b257c9fd5a8e9ba76c6c0878))
+- Build: long-lived shared BuildKit daemon — Coolify-style architecture ([062f6ae](https://github.com/sislelabs/kuso/commit/062f6ae006bacd68f6eedd350e31a8518bb737b0))
+- Build: swap kaniko for moby/buildkit:rootless ([5b02d5a](https://github.com/sislelabs/kuso/commit/5b02d5a04f83c5ce20b4884328e794237aa6bcd8))
 
 ### 🐛 Bug Fixes
-- Fix(kusobuild): buildkit cache ref must be tag-based (repo:buildcache) — kaniko used a /<repo>/.cache path suffix which buildkit's registry exporter rejects as 'invalid reference format' ([0726a4c](https://github.com/sislelabs/kuso/commit/0726a4caf424ce41a1c94eda0f2e761d336a5884))
-- Fix(kusobuild): hardcode buildkitd host — values.yaml didn't define .buildkitd subtree and helm fails on nil-pointer access in templates. The service name is invariant across kuso installs anyway. ([505f24c](https://github.com/sislelabs/kuso/commit/505f24c62e1179900967fed6e0cbf6553f4f6ce4))
-- Fix(buildkitd): readiness probe must use --addr tcp:// — buildctl defaults to unix socket which doesn't exist when daemon is TCP-only ([3e6668a](https://github.com/sislelabs/kuso/commit/3e6668ad11a9cdd8917942294478b27975f62c6c))
-- Fix(kusobuild/buildkit): allowPrivilegeEscalation=true + SETFCAP/SETPCAP — rootlesskit's newuidmap is setuid, needs both to install the inner-userns UID map. Without these buildkitd never starts ('newuidmap: Could not set caps'). ([a3ca62a](https://github.com/sislelabs/kuso/commit/a3ca62a282eb38e9835cbb761b446727ad51ca07))
-- Fix(kusoenvironment): drop pod-level runAsNonRoot — rejects any image with a named USER (nextjs, node, nginx, etc.). Container-level cap drops kept; that's the real blast-radius reduction. ([318fd76](https://github.com/sislelabs/kuso/commit/318fd76b18f4e87e10e59f7f9678e7a7cc61111f))
-- Fix(kaniko): grant CHOWN/DAC_OVERRIDE/FOWNER/SETUID/SETGID — drop ALL killed every build at base-image rootfs unpack ('chown /etc/gshadow: operation not permitted'). allowPrivilegeEscalation:false kept so no setuid escape; kaniko's own user-ns sandbox contains the rest. ([7dc8b50](https://github.com/sislelabs/kuso/commit/7dc8b50b69188c7041e341a8392f238d73d2e9ed))
-- Fix(kusobuild): pod-level fsGroup only, no runAsUser cascade — env-detect needs root to apk add ripgrep/jq, cache-init needs UID 1000, kaniko needs root. Previous pod-level runAsUser:1000 broke env-detect (exit 99 from apk add EACCES on /etc/apk). ([81faffb](https://github.com/sislelabs/kuso/commit/81faffbefa1033a6a135dc32f71771897a1ff400))
-- Fix(kusobuild): drop the root-only chmod in cache-init; fsGroup already grants write on the dirs we mkdir. Non-owner chmod against the PVC mount point exited non-zero and killed every build. ([98f515e](https://github.com/sislelabs/kuso/commit/98f515e9fe586cefc2ed07be1c9569ed7bc15d7b))
-- Fix(kusobuild): pod-level fsGroup+UID so cache PVC mounts writable by cache-init (UID 1000). Previous runs created the PVC under root via kaniko's UID 0, and the next run as UID 1000 couldn't mkdir under /cache. ([0b7f5b8](https://github.com/sislelabs/kuso/commit/0b7f5b804582ea6f4b50af7622a4c87b0d2f8ccc))
-- Fix(s3 addon): pin HOME=/tmp + emptyDir for mc client config — running as non-root UID 1001 defaulted HOME to /, mkdir /.mc EACCES. ([07496b8](https://github.com/sislelabs/kuso/commit/07496b889775c1ec1dbf910d682e1809250ba454))
-- Fix(addons): pod-security UID/GID for each addon kind so runAsNonRoot ([335ac24](https://github.com/sislelabs/kuso/commit/335ac24ccdde523e55c2257c0b7767db4474f902))
-- Fix(operator): drop legacy Kind=Kuso watch — entire reconcile loop ([853a43f](https://github.com/sislelabs/kuso/commit/853a43f8788f7aba6f87ba5bb13015d4bfcb7966))
-- Fix(deploy): pin operator to v0.9.59 + bump memory limit to 512Mi ([01f5470](https://github.com/sislelabs/kuso/commit/01f54706b9acc29cc7cbc90f02c0c338dd291784))
-- Fix(install.sh): pin operator default to v0.9.59 (last actually-built tag); v0.9.60 release.sh decided 'operator unchanged' and pinned release.json to .59. The default here was stale and caused a fresh install to ImagePullBackOff on the operator deployment. ([454a591](https://github.com/sislelabs/kuso/commit/454a591eaeb787935c74269cce9dd395e1ec8dbb))
-- Fix(postgres-dsn-stamp): add RBAC for services + drop dead -app rule ([49e8544](https://github.com/sislelabs/kuso/commit/49e854479e566f0adf4fde34b09ae0713ccb1885))
-- Fix(postgres-dsn-stamp): read from kuso-postgres-conn, not -app ([857c167](https://github.com/sislelabs/kuso/commit/857c167eb7ff486e7273036a7b0a109f740961a9))
-- Fix(deploy): use alpine/k8s:1.30.4 not rancher/kubectl:v1.30.4 ([485c08b](https://github.com/sislelabs/kuso/commit/485c08b3508c63eb1b157623a1f44c6a35d6ff86))
-- Fix(deploy): replace bitnami/kubectl:1.30 (deprecated, pulled from ([5040a67](https://github.com/sislelabs/kuso/commit/5040a6758a6ee7efb44e2f4f10bd684b92ec0d0b))
-- Fix(logs): build pod logs work via REST tail + add --build CLI flag ([eaaaae8](https://github.com/sislelabs/kuso/commit/eaaaae8931395ec72885f9e138d9f26e5ea82847))
+- Fix(kusobuild): buildkit cache ref must be tag-based (repo:buildcache) — kaniko used a /<repo>/.cache path suffix which buildkit's registry exporter rejects as 'invalid reference format' ([7554014](https://github.com/sislelabs/kuso/commit/7554014ffae9492dde3966701b37918f17761763))
+- Fix(kusobuild): hardcode buildkitd host — values.yaml didn't define .buildkitd subtree and helm fails on nil-pointer access in templates. The service name is invariant across kuso installs anyway. ([33dd5af](https://github.com/sislelabs/kuso/commit/33dd5afcc769a36d36064ed4540893a0acd36ae8))
+- Fix(buildkitd): readiness probe must use --addr tcp:// — buildctl defaults to unix socket which doesn't exist when daemon is TCP-only ([c999c77](https://github.com/sislelabs/kuso/commit/c999c7735cdae3099b90c9d96fc1df0dd25bf02a))
+- Fix(kusobuild/buildkit): allowPrivilegeEscalation=true + SETFCAP/SETPCAP — rootlesskit's newuidmap is setuid, needs both to install the inner-userns UID map. Without these buildkitd never starts ('newuidmap: Could not set caps'). ([bada7c8](https://github.com/sislelabs/kuso/commit/bada7c82141cd6e58fb65d9c6791d22b147127ed))
+- Fix(kusoenvironment): drop pod-level runAsNonRoot — rejects any image with a named USER (nextjs, node, nginx, etc.). Container-level cap drops kept; that's the real blast-radius reduction. ([1db71ca](https://github.com/sislelabs/kuso/commit/1db71cab57d6f3f4bf375082b646eae946e0fc72))
+- Fix(kaniko): grant CHOWN/DAC_OVERRIDE/FOWNER/SETUID/SETGID — drop ALL killed every build at base-image rootfs unpack ('chown /etc/gshadow: operation not permitted'). allowPrivilegeEscalation:false kept so no setuid escape; kaniko's own user-ns sandbox contains the rest. ([73e22f3](https://github.com/sislelabs/kuso/commit/73e22f3393fe056fd20fb971dde8ebdf98001120))
+- Fix(kusobuild): pod-level fsGroup only, no runAsUser cascade — env-detect needs root to apk add ripgrep/jq, cache-init needs UID 1000, kaniko needs root. Previous pod-level runAsUser:1000 broke env-detect (exit 99 from apk add EACCES on /etc/apk). ([b44e72d](https://github.com/sislelabs/kuso/commit/b44e72dfee8fac7bb173af1bc2264bf261061cf9))
+- Fix(kusobuild): drop the root-only chmod in cache-init; fsGroup already grants write on the dirs we mkdir. Non-owner chmod against the PVC mount point exited non-zero and killed every build. ([993bd24](https://github.com/sislelabs/kuso/commit/993bd246b342903b530b4be8fb87b6e855603f3c))
+- Fix(kusobuild): pod-level fsGroup+UID so cache PVC mounts writable by cache-init (UID 1000). Previous runs created the PVC under root via kaniko's UID 0, and the next run as UID 1000 couldn't mkdir under /cache. ([6b621dc](https://github.com/sislelabs/kuso/commit/6b621dc41a32d8c1950aa2ab0a5ac74167295059))
+- Fix(s3 addon): pin HOME=/tmp + emptyDir for mc client config — running as non-root UID 1001 defaulted HOME to /, mkdir /.mc EACCES. ([0341625](https://github.com/sislelabs/kuso/commit/03416258ae5658014677f197f3cb02a9231ffb46))
+- Fix(addons): pod-security UID/GID for each addon kind so runAsNonRoot ([75ab77f](https://github.com/sislelabs/kuso/commit/75ab77fb1c67e6b09ae734dc75f1c09c237fea6e))
+- Fix(operator): drop legacy Kind=Kuso watch — entire reconcile loop ([e2cae84](https://github.com/sislelabs/kuso/commit/e2cae845df5a2395924f6cb9dbc5ff5a87b49206))
+- Fix(deploy): pin operator to v0.9.59 + bump memory limit to 512Mi ([cb75ec9](https://github.com/sislelabs/kuso/commit/cb75ec9840b560da1de3a3234638a0c7b43ca114))
+- Fix(install.sh): pin operator default to v0.9.59 (last actually-built tag); v0.9.60 release.sh decided 'operator unchanged' and pinned release.json to .59. The default here was stale and caused a fresh install to ImagePullBackOff on the operator deployment. ([bc73e6a](https://github.com/sislelabs/kuso/commit/bc73e6a843aa124b4aec77de8e6bcd47b338b195))
+- Fix(postgres-dsn-stamp): add RBAC for services + drop dead -app rule ([078c05c](https://github.com/sislelabs/kuso/commit/078c05c2ecfcbc43e83da4683aef05a351735a54))
+- Fix(postgres-dsn-stamp): read from kuso-postgres-conn, not -app ([39bc074](https://github.com/sislelabs/kuso/commit/39bc0748e5ee3a6da9a0f1bdb1b48e9e5057052b))
+- Fix(deploy): use alpine/k8s:1.30.4 not rancher/kubectl:v1.30.4 ([04d08c3](https://github.com/sislelabs/kuso/commit/04d08c37ab3f7eeccd2230d70230faef2d88c7f3))
+- Fix(deploy): replace bitnami/kubectl:1.30 (deprecated, pulled from ([7725355](https://github.com/sislelabs/kuso/commit/7725355133be688554695d2ea3688902fb01d842))
+- Fix(logs): build pod logs work via REST tail + add --build CLI flag ([399e9f8](https://github.com/sislelabs/kuso/commit/399e9f8a10928dcd4f9b1d045ffe3daf8eae3880))
 
 ## [0.9.60] — 2026-05-10
 
 ### 🐛 Bug Fixes
-- Fix: apply scoped to project + CLI image-runtime + skill accuracy ([8e7d418](https://github.com/sislelabs/kuso/commit/8e7d4185a820bca287ccf9e5d9b7cf2c720448a9))
+- Fix: apply scoped to project + CLI image-runtime + skill accuracy ([f91c05d](https://github.com/sislelabs/kuso/commit/f91c05d4f4c696c5858fe9dd4545d60355feba32))
 
 ## [0.9.59] — 2026-05-10
 
 ### Other
-- Skill: drop-in kuso skill for Claude Code ([4735c52](https://github.com/sislelabs/kuso/commit/4735c52517b8137c7da4fe1332d7317183a243e1))
-- Hardening pass: pod-security, RBAC, CSRF, multi-ns logs, mobile incident ([bb1386f](https://github.com/sislelabs/kuso/commit/bb1386fe1a4354faa6ab2e52043fbe1a478b602b))
+- Skill: drop-in kuso skill for Claude Code ([bdff589](https://github.com/sislelabs/kuso/commit/bdff58943583091a1e9d5158836443021eb5d4dd))
+- Hardening pass: pod-security, RBAC, CSRF, multi-ns logs, mobile incident ([921cc8e](https://github.com/sislelabs/kuso/commit/921cc8e2b65eaa40f9de5737094538b15296def5))
 
 ### 📝 Docs
-- Docs: surface "set your app's URL env var" hint on custom-domains ([90c6d5f](https://github.com/sislelabs/kuso/commit/90c6d5f1903c6ec94ecb91c70a844ad5245ce038))
+- Docs: surface "set your app's URL env var" hint on custom-domains ([fb2c8a8](https://github.com/sislelabs/kuso/commit/fb2c8a81c5c994c6301a01b461411afb537f953d))
 
 ## [0.9.58] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix two regressions ([595caec](https://github.com/sislelabs/kuso/commit/595caecc71611a722c68453dcb165274fbed57fb))
+- Fix two regressions ([8175f66](https://github.com/sislelabs/kuso/commit/8175f66d9341e82d4b04dbfb0e221a00a752e481))
 
 ## [0.9.57] — 2026-05-08
 
 ### Other
-- Build: lighter kaniko + capture OOMKilled in failure reason ([fc6e587](https://github.com/sislelabs/kuso/commit/fc6e58729bb177a69607b86102d845c9dc0c42a0))
+- Build: lighter kaniko + capture OOMKilled in failure reason ([1eb725c](https://github.com/sislelabs/kuso/commit/1eb725cc155113740556204d2b82cf19ce56cdcb))
 
 ## [0.9.56] — 2026-05-08
 
 ### Other
-- Ux: drop redeploy split-button + widen settings rows ([71559a8](https://github.com/sislelabs/kuso/commit/71559a881db905e1ab78430d301d21e48521df18))
+- Ux: drop redeploy split-button + widen settings rows ([8a611f2](https://github.com/sislelabs/kuso/commit/8a611f21cedfb42eda8d5d080458ce1a83ed21c1))
 
 ## [0.9.55] — 2026-05-08
 
 ### Other
-- Gh: smarter, more resilient build-trigger flow ([a366108](https://github.com/sislelabs/kuso/commit/a3661088d909cbc897035c7a4bd2add19ee4e2be))
+- Gh: smarter, more resilient build-trigger flow ([87f096c](https://github.com/sislelabs/kuso/commit/87f096c7679b77418cf8c2993bde42355aeef315))
 
 ## [0.9.54] — 2026-05-08
 
 ### Other
-- Ux: deep review pass — 20 fixes across surface ([6ba8cbf](https://github.com/sislelabs/kuso/commit/6ba8cbf19094732e5bebf9de2eab2dd1d2dc0016))
+- Ux: deep review pass — 20 fixes across surface ([e1af028](https://github.com/sislelabs/kuso/commit/e1af028568f80213f08ab8bb2767264a0fa6f729))
 
 ## [0.9.53] — 2026-05-08
 
 ### 👷 CI
-- Ci: register react-hooks plugin + fix 22 lint errors ([e403395](https://github.com/sislelabs/kuso/commit/e40339555eb80d6b8039ece743d4c44fa12f2352))
+- Ci: register react-hooks plugin + fix 22 lint errors ([00ebda9](https://github.com/sislelabs/kuso/commit/00ebda9591f94d2de8d9f1aea15f720877983b11))
 
 ## [0.9.52] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix(env-switcher): always set ?env=<name>, even for production ([b855bdd](https://github.com/sislelabs/kuso/commit/b855bdd34e8d19bc78ef982edf6f0574cfc33f65))
+- Fix(env-switcher): always set ?env=<name>, even for production ([be2a0df](https://github.com/sislelabs/kuso/commit/be2a0df975a2655768d9033c8bc63dd0c3667e57))
 
 ## [0.9.51] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix(env-switcher): rows are real <a href> links ([4709b67](https://github.com/sislelabs/kuso/commit/4709b674578446891b986cf4f39705ebac673e8c))
+- Fix(env-switcher): rows are real <a href> links ([2b9e3e7](https://github.com/sislelabs/kuso/commit/2b9e3e730df61a7f4a3b06b47f5a2771f7a701c8))
 
 ## [0.9.50] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix(env-switcher): roll-our-own dropdown, both directions work ([a0a8df3](https://github.com/sislelabs/kuso/commit/a0a8df35e52ac54e12a948a61c535814be5c742f))
+- Fix(env-switcher): roll-our-own dropdown, both directions work ([83754f5](https://github.com/sislelabs/kuso/commit/83754f508c8b172bbd43cd9641d98776df011188))
 
 ## [0.9.49] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix(ui): drop discard-changes prompt + plain-button env switcher ([c4246e9](https://github.com/sislelabs/kuso/commit/c4246e967ee783e3040aea2ae26be11b6eaea79f))
+- Fix(ui): drop discard-changes prompt + plain-button env switcher ([7e93fba](https://github.com/sislelabs/kuso/commit/7e93fbadb41cd942cedf9ef27d4fd17a0c797e1f))
 
 ## [0.9.48] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix(envs): clone service envVars too; switcher click; pulse on running build ([0701d84](https://github.com/sislelabs/kuso/commit/0701d84e45538a492d7662ee40a9c73d4b13160a))
+- Fix(envs): clone service envVars too; switcher click; pulse on running build ([16fa437](https://github.com/sislelabs/kuso/commit/16fa437f866c0ebe2442ac680f2d95633e83c2d3))
 
 ## [0.9.47] — 2026-05-08
 
 ### 🐛 Bug Fixes
-- Fix(envs): cloned env CR uses -production suffix, not bare service name ([410161e](https://github.com/sislelabs/kuso/commit/410161e32c5f4605f7fbc52363706982755e1f38))
+- Fix(envs): cloned env CR uses -production suffix, not bare service name ([9690b97](https://github.com/sislelabs/kuso/commit/9690b974399d6e8f05ef7d0a626845ab05393f7e))
 
 ## [0.9.46] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(envs): clone sibling URLs + image, dedupe env CR name + host ([7568864](https://github.com/sislelabs/kuso/commit/7568864ad6cfb976d312b95065c7d2d4d7e8363a))
+- Fix(envs): clone sibling URLs + image, dedupe env CR name + host ([2340910](https://github.com/sislelabs/kuso/commit/23409102017b1181940f2ad8d838e50206fed2eb))
 
 ## [0.9.45] — 2026-05-07
 
 ### ✨ Features
-- Feat(envs): non-prod banner + per-env branch input + previews copy ([c0d9912](https://github.com/sislelabs/kuso/commit/c0d9912ab820f239322a583a9f3402e33bbce229))
+- Feat(envs): non-prod banner + per-env branch input + previews copy ([241c295](https://github.com/sislelabs/kuso/commit/241c295790a5547b8484c7758fbab11bc3e87f15))
 
 ## [0.9.43] — 2026-05-07
 
 ### ✨ Features
-- Feat(envs): project-level environment groups with addon mirroring ([efafe68](https://github.com/sislelabs/kuso/commit/efafe6839ca8c40a21a2fe9b3ad1946dd579c4e5))
-- Feat(settings/github): rich App status with installations + repo coverage ([7aaa5b3](https://github.com/sislelabs/kuso/commit/7aaa5b39c7b43822d16157600ebe3e55aa355bb9))
+- Feat(envs): project-level environment groups with addon mirroring ([335740a](https://github.com/sislelabs/kuso/commit/335740a96793dda30e0359deb040592ab39bf774))
+- Feat(settings/github): rich App status with installations + repo coverage ([807f394](https://github.com/sislelabs/kuso/commit/807f394fb7cbc90e2c576d0da2ae1ec9e32b204d))
 
 ## [0.9.42] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(canvas): status border honors prod pod, not pending/queued builds ([3d4f34c](https://github.com/sislelabs/kuso/commit/3d4f34c372686bae84d582c4ed5d646a20b6be14))
+- Fix(canvas): status border honors prod pod, not pending/queued builds ([8da4a40](https://github.com/sislelabs/kuso/commit/8da4a40fadc5eac691a461f37246ea2e27ee9f9e))
 
 ## [0.9.41] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(deep-review-5): close 22 scalability + UX findings from second deep review ([ad7ffff](https://github.com/sislelabs/kuso/commit/ad7ffffe25c327d94f872ed0f7a01b7cd15b3d33))
+- Fix(deep-review-5): close 22 scalability + UX findings from second deep review ([b46d532](https://github.com/sislelabs/kuso/commit/b46d5327e5d1a12e523b28f72c6d29eab48b0add))
 
 ## [0.9.40] — 2026-05-07
 
 ### ✨ Features
-- Feat(notifications): clear-all button in the bell dropdown ([8208913](https://github.com/sislelabs/kuso/commit/820891342fdc92b595f015f6c31b34cbc83a7532))
+- Feat(notifications): clear-all button in the bell dropdown ([6b7f30d](https://github.com/sislelabs/kuso/commit/6b7f30dd42a04873af4158dc1bd3dbdd445c6bfa))
 
 ### 🐛 Bug Fixes
-- Fix(metrics-scrape): rotate kuso-server too; clamp Prometheus secret mount ([762184d](https://github.com/sislelabs/kuso/commit/762184d9cfbc4d5595e2243f70122d706e1f6cd9))
-- Fix(deep-review-4): close trailing items from the deep-review batch ([28c1ea5](https://github.com/sislelabs/kuso/commit/28c1ea5d5d344a65fc92d02e7632c58172941ada))
-- Fix(deep-review-3): close audit findings from post-batch review ([ebb4b0d](https://github.com/sislelabs/kuso/commit/ebb4b0d920b79d21375e935357c84ed8878600fd))
-- Fix(deep-review-2): CNPG default, real backup/restore, token invalidation, settings UX ([4a6a5ef](https://github.com/sislelabs/kuso/commit/4a6a5efc2c97f785f0d0988a10c194bfeea6cf82))
-- Fix(deep-review): close ~30 audit findings across data, kube, security, UX ([b92cd20](https://github.com/sislelabs/kuso/commit/b92cd207fa81cd9402be554e50c3a16403b1df7f))
-- Fix(addons): unbreak helm parse — \${{ }} in comments tripped Go templates ([e45eb61](https://github.com/sislelabs/kuso/commit/e45eb61a48bf176d826a47f67595f5991c9e904f))
+- Fix(metrics-scrape): rotate kuso-server too; clamp Prometheus secret mount ([6be3b97](https://github.com/sislelabs/kuso/commit/6be3b97488601f0992c529db10afc16dddea41e9))
+- Fix(deep-review-4): close trailing items from the deep-review batch ([8fe1050](https://github.com/sislelabs/kuso/commit/8fe1050dc7796010aa710aa1211361f52c43cd6c))
+- Fix(deep-review-3): close audit findings from post-batch review ([0f59f9a](https://github.com/sislelabs/kuso/commit/0f59f9a66847d7a9749ab591c24e25e4f367b7fb))
+- Fix(deep-review-2): CNPG default, real backup/restore, token invalidation, settings UX ([405167d](https://github.com/sislelabs/kuso/commit/405167d8692d277f57d413215d291a99c8123de1))
+- Fix(deep-review): close ~30 audit findings across data, kube, security, UX ([c06ce05](https://github.com/sislelabs/kuso/commit/c06ce0536c1dae3c7c0ee2f7430caf67a6f3b622))
+- Fix(addons): unbreak helm parse — \${{ }} in comments tripped Go templates ([6ab3416](https://github.com/sislelabs/kuso/commit/6ab3416f3aec68bf0b6a1a99679ac2c99ccce6eb))
 
 ### 🧪 Tests
-- Test(kube): refresh CRD golden snapshots for v0.9.39 ([7098b46](https://github.com/sislelabs/kuso/commit/7098b467639a2356091f2e92dcc2289817fdb244))
+- Test(kube): refresh CRD golden snapshots for v0.9.39 ([1589cdf](https://github.com/sislelabs/kuso/commit/1589cdffb734affbc364ba7a96fc0f5cd9c189d6))
 
 ## [0.9.39] — 2026-05-07
 
 ### ✨ Features
-- Feat(addons): ship Mailpit + NATS + MeiliSearch + ClickHouse ([a040e58](https://github.com/sislelabs/kuso/commit/a040e584fefd452208e8a3018472200384d0542b))
+- Feat(addons): ship Mailpit + NATS + MeiliSearch + ClickHouse ([28beb25](https://github.com/sislelabs/kuso/commit/28beb259f6ac99e193ed0bde6f61b705bf4fd973))
 
 ## [0.9.37] — 2026-05-07
 
 ### ✨ Features
-- Feat(ha): kuso-server runs on worker nodes via kuso-k3s-token Secret ([2f793a6](https://github.com/sislelabs/kuso/commit/2f793a68e7262b98fa777002da59a04bc37fbec4))
+- Feat(ha): kuso-server runs on worker nodes via kuso-k3s-token Secret ([b38b024](https://github.com/sislelabs/kuso/commit/b38b024d1c419fbccf4683ca0bced8ea6cfeb4dd))
 
 ### 📝 Docs
-- Docs: reposition kuso as multi-node, Postgres-backed, HA-capable ([6a8a44b](https://github.com/sislelabs/kuso/commit/6a8a44b4ad2a2e0205a34fb13e2470fa39f61de1))
+- Docs: reposition kuso as multi-node, Postgres-backed, HA-capable ([b273e19](https://github.com/sislelabs/kuso/commit/b273e19a24d1aeb63004138c63081bc9013ce823))
 
 ## [0.9.36] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(builds): chart-level no-op gate stops resurrection of done builds ([255961a](https://github.com/sislelabs/kuso/commit/255961a5be6636058d3da56fdb0e9335386b5de2))
+- Fix(builds): chart-level no-op gate stops resurrection of done builds ([11905de](https://github.com/sislelabs/kuso/commit/11905dedaf7269eeec46173411e5588ee7cbd121))
 
 ## [0.9.35] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(logs): copy-friendly build logs ([94534ed](https://github.com/sislelabs/kuso/commit/94534ed3372d0d62d6ac6d6f56981c33b5242caf))
+- Fix(logs): copy-friendly build logs ([14a143e](https://github.com/sislelabs/kuso/commit/14a143e96b61ca9255b8dfd81b495928c7dd2c4c))
 
 ## [0.9.34] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(builds): tighten pending→running chip latency ([6f6c4f8](https://github.com/sislelabs/kuso/commit/6f6c4f80f4d20969510d2af7af32e5e9c77e50f3))
+- Fix(builds): tighten pending→running chip latency ([c1d9f2d](https://github.com/sislelabs/kuso/commit/c1d9f2dd420cb7beed9a791279abbd153ab48afe))
 
 ## [0.9.33] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(builds): GitHub installation falls back to service-level ([29f841b](https://github.com/sislelabs/kuso/commit/29f841bdf508ce5bfd8041c336c3ab713f4350ec))
+- Fix(builds): GitHub installation falls back to service-level ([ab18a4d](https://github.com/sislelabs/kuso/commit/ab18a4dcb4267319f8b548aacebcdf5d82a8c1d4))
 
 ## [0.9.32] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(env-dialog): branch field references the picked service's repo ([a3e8653](https://github.com/sislelabs/kuso/commit/a3e865335c9c8fec76671f4f993b18a0cf874e57))
+- Fix(env-dialog): branch field references the picked service's repo ([2ef3bdb](https://github.com/sislelabs/kuso/commit/2ef3bdb1336caabaa4280f7b07f4a1cfe0b74bda))
 
 ## [0.9.31] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(settings/builds): preset cards show real headroom math ([70581ac](https://github.com/sislelabs/kuso/commit/70581ac275066fb452c64b51724977deef496823))
+- Fix(settings/builds): preset cards show real headroom math ([d713682](https://github.com/sislelabs/kuso/commit/d713682504dde1b12a3755590fcc5040efa5e965))
 
 ## [0.9.30] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(builds): queue at cap-hit instead of returning 409 ([148c9f8](https://github.com/sislelabs/kuso/commit/148c9f8dc7cd36f4062b493de87edc978c39a3f3))
+- Fix(builds): queue at cap-hit instead of returning 409 ([bc94b57](https://github.com/sislelabs/kuso/commit/bc94b57e9566d2a907536a684ac8d2921b50a762))
 
 ## [0.9.29] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(builds): orphaned cancelled-build pods don't block the cap ([c491067](https://github.com/sislelabs/kuso/commit/c49106721b9ee2a3f5dd2192ea26a7e82efb3e8e))
+- Fix(builds): orphaned cancelled-build pods don't block the cap ([f6cfab8](https://github.com/sislelabs/kuso/commit/f6cfab87c4437a3419aa873f9f297bb5a9369f07))
 
 ## [0.9.28] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(logs): swallow transient "container is waiting" lines while build pod boots ([399cbab](https://github.com/sislelabs/kuso/commit/399cbab48ca089303ac8d508c98f3f06078df944))
+- Fix(logs): swallow transient "container is waiting" lines while build pod boots ([9b79da2](https://github.com/sislelabs/kuso/commit/9b79da226252325f4af09aeb7164d76e9f4a3629))
 
 ## [0.9.27] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): flag rolloutPending during helm-operator reconcile lag ([7502832](https://github.com/sislelabs/kuso/commit/750283243eed46414c6c971e10ff015af12ffdc9))
+- Fix(drift): flag rolloutPending during helm-operator reconcile lag ([7d20d89](https://github.com/sislelabs/kuso/commit/7d20d890c44decd3404a2167bb47e803f04b4dcd))
 
 ## [0.9.26] — 2026-05-07
 
 ### ✨ Features
-- Feat(chart): zero-downtime env rollouts with readinessProbe + maxSurge=1 ([81f9b4b](https://github.com/sislelabs/kuso/commit/81f9b4b4b3c007a87c7eb533ae52231b8ed27cdc))
+- Feat(chart): zero-downtime env rollouts with readinessProbe + maxSurge=1 ([5968328](https://github.com/sislelabs/kuso/commit/5968328d93a327157c91c7cd6461efdff4786fef))
 
 ### 🐛 Bug Fixes
-- Fix(drift-banner): rolling-out beats out-of-date; honest copy ([b5a5f3d](https://github.com/sislelabs/kuso/commit/b5a5f3de5d164889f01012f1ccb49008b2d3e505))
+- Fix(drift-banner): rolling-out beats out-of-date; honest copy ([9b1aea4](https://github.com/sislelabs/kuso/commit/9b1aea42d66b6d76d8ff31e4032d8fafa66e03d4))
 
 ## [0.9.25] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(env-editor): banner only fires from local save, never from server-side lastRolloutAt ([0133194](https://github.com/sislelabs/kuso/commit/01331940150b25bb054d8ff1edc1dc052427bae4))
+- Fix(env-editor): banner only fires from local save, never from server-side lastRolloutAt ([aa8ed34](https://github.com/sislelabs/kuso/commit/aa8ed34cebd417e98b28dc3dc93f721314798cef))
 
 ## [0.9.24] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): only emit lastRolloutAt when there's a recent actual edit ([550716e](https://github.com/sislelabs/kuso/commit/550716ee94579ad5ac8728ee0ee510883fbfda60))
+- Fix(drift): only emit lastRolloutAt when there's a recent actual edit ([d76cfa7](https://github.com/sislelabs/kuso/commit/d76cfa71432c422827686ed10f8913d2f797fed2))
 
 ## [0.9.23] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): banner survives refresh + ACTIVE chip flips on build success ([2085aaf](https://github.com/sislelabs/kuso/commit/2085aaf0872d0ca0c49c4654f9826d3d5e3ae3aa))
+- Fix(drift): banner survives refresh + ACTIVE chip flips on build success ([eed249c](https://github.com/sislelabs/kuso/commit/eed249ceeb4aef8dc8923b4d3c6f4247e00514ae))
 
 ## [0.9.22] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): pod-creation-time vs last-spec-edit makes badge survive refresh ([c396670](https://github.com/sislelabs/kuso/commit/c396670fc28b70de77cf3926e69c62058e5ab8f5))
+- Fix(drift): pod-creation-time vs last-spec-edit makes badge survive refresh ([7c34dfd](https://github.com/sislelabs/kuso/commit/7c34dfd699f236cdf1a0729bc8967a2dc9799e59))
 
 ## [0.9.21] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(env-editor): sticky 60s banner after save so users see rollout signal ([fd4cee8](https://github.com/sislelabs/kuso/commit/fd4cee8ad2a3101482ca6952531f149e73e3729f))
+- Fix(env-editor): sticky 60s banner after save so users see rollout signal ([ceadfc2](https://github.com/sislelabs/kuso/commit/ceadfc21e5903c1abe0cc180f2a8a4613e276939))
 
 ## [0.9.20] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): compare env CR spec against running pod, not deployment template ([6382433](https://github.com/sislelabs/kuso/commit/63824330a237909e93a715606a98cfae2f267c33))
+- Fix(drift): compare env CR spec against running pod, not deployment template ([03b7180](https://github.com/sislelabs/kuso/commit/03b71803ed4269c268b92744fdfc2c21441a4dfb))
 
 ## [0.9.19] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): derive RolloutPending from Deployment, not env-CR observedGeneration ([185f1d1](https://github.com/sislelabs/kuso/commit/185f1d1f60c3bf724bc2b70ade1baaa86bdfcba4))
+- Fix(drift): derive RolloutPending from Deployment, not env-CR observedGeneration ([1886e20](https://github.com/sislelabs/kuso/commit/1886e200171265b4d2ccc191a606354f3480ad7f))
 
 ## [0.9.18] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(logs/builds): cancel survives operator restart, friendlier pod-not-found ([d5c741c](https://github.com/sislelabs/kuso/commit/d5c741c76fa412e221ba73f4c0d83e8dcf152896))
+- Fix(logs/builds): cancel survives operator restart, friendlier pod-not-found ([4765d5d](https://github.com/sislelabs/kuso/commit/4765d5de35a697420b08a02f5246fcd9e0ae64d9))
 
 ## [0.9.17] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(http): make statusRecorder a Hijacker so WS upgrades work ([d0cd35f](https://github.com/sislelabs/kuso/commit/d0cd35f2c039cd01409595651ed095bf5181ed47))
+- Fix(http): make statusRecorder a Hijacker so WS upgrades work ([7559343](https://github.com/sislelabs/kuso/commit/7559343553243015d6239e3db888eeec52a6e1d0))
 
 ## [0.9.16] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(logs): clean WS close + suppress reconnect after end-of-stream ([398b44b](https://github.com/sislelabs/kuso/commit/398b44b87dd2090acfa8cddebd4859da6ededf51))
+- Fix(logs): clean WS close + suppress reconnect after end-of-stream ([3caf459](https://github.com/sislelabs/kuso/commit/3caf459ffbdc3039fe4498972113bcb8c7d428e6))
 
 ## [0.9.14] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix(drift): correct env label key (env, not env-kind) ([acf0552](https://github.com/sislelabs/kuso/commit/acf0552a54ff9b11122c8f8c399c6ebb5fdb125f))
+- Fix(drift): correct env label key (env, not env-kind) ([31c41f6](https://github.com/sislelabs/kuso/commit/31c41f6856c39964fc90668fbd87fbf09921b478))
 
 ## [0.9.13] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix: tab padding, settings-row hint overlap, drift label-selector miss ([43c5846](https://github.com/sislelabs/kuso/commit/43c5846b860783eb028da3ebba7096254d7d8163))
+- Fix: tab padding, settings-row hint overlap, drift label-selector miss ([b63d55d](https://github.com/sislelabs/kuso/commit/b63d55da4db2b48d72c6b753f469e0d36b662623))
 
 ## [0.9.12] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix: env editor focus loss, build-log "connection lost", drift invalidate-on-save ([99ec110](https://github.com/sislelabs/kuso/commit/99ec11004616e9fe1b9e8066a54567f566f0e834))
+- Fix: env editor focus loss, build-log "connection lost", drift invalidate-on-save ([46c62f1](https://github.com/sislelabs/kuso/commit/46c62f15aa2db6eb2124a97b4e613a2f0cc67670))
 
 ## [0.9.11] — 2026-05-07
 
 ### ✨ Features
-- Feat(drift): compare env CR ↔ live deployment, surface "out of date" ([563800a](https://github.com/sislelabs/kuso/commit/563800a81adef89eae73f2c7748ebe479ba10dff))
+- Feat(drift): compare env CR ↔ live deployment, surface "out of date" ([71787c8](https://github.com/sislelabs/kuso/commit/71787c851d8c8e83d18ae03fafb6a9b72aafe70b))
 
 ### 🐛 Bug Fixes
-- Fix(kusoproject): quota.enabled default → false ([e8cf2e2](https://github.com/sislelabs/kuso/commit/e8cf2e2e23fe1fd07dbec469818665319c9a25bf))
+- Fix(kusoproject): quota.enabled default → false ([26b4735](https://github.com/sislelabs/kuso/commit/26b4735a5f5a8233dda5ebbbbea90c7fda9423fd))
 
 ## [0.9.10] — 2026-05-07
 
 ### 🐛 Bug Fixes
-- Fix: NetworkPolicy podSelector cluster wipe + audit follow-ups ([108a5a5](https://github.com/sislelabs/kuso/commit/108a5a50e4f4b5b374bd351544ea8aa9a44210b6))
+- Fix: NetworkPolicy podSelector cluster wipe + audit follow-ups ([219f69b](https://github.com/sislelabs/kuso/commit/219f69ba1b868d24e1ca8ffa4ac6503965b5de08))
 
 ## [0.9.9] — 2026-05-06
 
 ### ✨ Features
-- Feat: parallel-run sweep — leader election, ha addon, node bootstrap, metrics, network policies ([c6921b9](https://github.com/sislelabs/kuso/commit/c6921b97c37d6ac6d34045a845e0b8aa1508ab06))
+- Feat: parallel-run sweep — leader election, ha addon, node bootstrap, metrics, network policies ([f8edacd](https://github.com/sislelabs/kuso/commit/f8edacd9ac395ae730a8714854a01157a8d2f7fe))
 
 ### 🐛 Bug Fixes
-- Fix: T1-E + T2-A + T2-C + T2-D + T2-F + T2-H + T2-K + T2-J + S-8 + log search bug + perf hardening ([f323140](https://github.com/sislelabs/kuso/commit/f323140b970b116b7fac5dcd753bae95e3cef08f))
-- Fix: triage T1 (concurrent builds, RBAC gap, project cascade, addon retain) + perf hardening ([de74a24](https://github.com/sislelabs/kuso/commit/de74a24281d89e67d43e9513528f20f6471a34cd))
-- Fix: NotificationsButton conditional-hook bug + stale audit comment ([4dc1de2](https://github.com/sislelabs/kuso/commit/4dc1de2337435fd714195a51fb74a6e1d52db38e))
-- Fix(security): rework after audit re-review ([4b997a2](https://github.com/sislelabs/kuso/commit/4b997a233aef90c90648efe2e02c42873888c8d2))
-- Fix(security): triage audit's P0 + P1 findings ([e41723b](https://github.com/sislelabs/kuso/commit/e41723bf2312c6ed6520d6b727d698b5778afb69))
-- Fix(env): per-var edits now propagate to env CR + drift indicator ([dbe23ff](https://github.com/sislelabs/kuso/commit/dbe23ffc902df023c3a46c5a9c439e10666a4610))
-- Fix(security): P0-1 BackupsHandler — gate all six methods ([bf0d72a](https://github.com/sislelabs/kuso/commit/bf0d72a5bf28b893d1e6d725d3a91b8c2bc20027))
-- Fix(security): plug audit P0s — auth gates, redirect, signing, broken delete ([bc35380](https://github.com/sislelabs/kuso/commit/bc353808ff2f5f8a9247e40acc8bb860d2224af0))
+- Fix: T1-E + T2-A + T2-C + T2-D + T2-F + T2-H + T2-K + T2-J + S-8 + log search bug + perf hardening ([73cbded](https://github.com/sislelabs/kuso/commit/73cbded8d42b0e782115a4230d41d19b17b40d53))
+- Fix: triage T1 (concurrent builds, RBAC gap, project cascade, addon retain) + perf hardening ([5b7cf6c](https://github.com/sislelabs/kuso/commit/5b7cf6c1a48eb74ad466342b38cb4e07140fffeb))
+- Fix: NotificationsButton conditional-hook bug + stale audit comment ([95f3859](https://github.com/sislelabs/kuso/commit/95f3859c322c9f28664939d2cb24c160bc0d7d95))
+- Fix(security): rework after audit re-review ([55d6d9f](https://github.com/sislelabs/kuso/commit/55d6d9f23fbd3fb165d6db1f6b37e9321f3372ef))
+- Fix(security): triage audit's P0 + P1 findings ([01e7e03](https://github.com/sislelabs/kuso/commit/01e7e03c8c1ac52e7f55d2ba5a2c3780ca7cd0c6))
+- Fix(env): per-var edits now propagate to env CR + drift indicator ([c6300e6](https://github.com/sislelabs/kuso/commit/c6300e614f0847523c70943301c5533d5f4ec642))
+- Fix(security): P0-1 BackupsHandler — gate all six methods ([ff54cef](https://github.com/sislelabs/kuso/commit/ff54cef58a94e46dfcdee63e574ca2d4ee408db5))
+- Fix(security): plug audit P0s — auth gates, redirect, signing, broken delete ([96e46b5](https://github.com/sislelabs/kuso/commit/96e46b524aa313323d9cafad2078a2aaef6562fc))
 
 ## [0.9.8] — 2026-05-06
 
 ### ✨ Features
-- Feat(env): auto-detect missing env vars at build + crash time ([169a845](https://github.com/sislelabs/kuso/commit/169a845b0a5b52a4e9fca27cc7645e364ef7910c))
+- Feat(env): auto-detect missing env vars at build + crash time ([b49fb81](https://github.com/sislelabs/kuso/commit/b49fb813736160850e1a51d083fc375dd853ff75))
 
 ## [0.9.7] — 2026-05-06
 
 ### 🐛 Bug Fixes
-- Fix(domains): use Mozilla public-suffix list for FQDN check + skip stable nixpacks ship ([3655e78](https://github.com/sislelabs/kuso/commit/3655e780ffbaeddfee47286f67ffd8b5288f208c))
+- Fix(domains): use Mozilla public-suffix list for FQDN check + skip stable nixpacks ship ([e2c96fe](https://github.com/sislelabs/kuso/commit/e2c96fe21c39f048110188049b6c7454d6fc5ad9))
 
 ## [0.9.6] — 2026-05-06
 
 ### 🐛 Bug Fixes
-- Fix(domains): reject non-public FQDNs at edit + filter from ingress TLS ([f6fbe68](https://github.com/sislelabs/kuso/commit/f6fbe6854d15d47f5af2714b1a33af5f8b92049b))
+- Fix(domains): reject non-public FQDNs at edit + filter from ingress TLS ([7ed6465](https://github.com/sislelabs/kuso/commit/7ed6465f03603a3183721c56f409be7225940b10))
 
 ## [0.9.5] — 2026-05-06
 
 ### 🐛 Bug Fixes
-- Fix(networking): auto-inject PORT, propagate baseDomain, audit cleanup ([552076b](https://github.com/sislelabs/kuso/commit/552076bb35e19089fb0d234b5f3617189619d33f))
+- Fix(networking): auto-inject PORT, propagate baseDomain, audit cleanup ([db70d7b](https://github.com/sislelabs/kuso/commit/db70d7be18f1b73bc781d64aa4ae4c52ceb253bd))
 
 ## [0.9.4] — 2026-05-06
 
 ### 🐛 Bug Fixes
-- Fix(projects): live-services count was inflated by desired>0 ([a901500](https://github.com/sislelabs/kuso/commit/a9015008be1c591d09ae94de1d5f4e241d2db682))
+- Fix(projects): live-services count was inflated by desired>0 ([306937b](https://github.com/sislelabs/kuso/commit/306937bc4c7205bef2d28ed3ff492fe9c3e70426))
 
 ## [0.9.2] — 2026-05-06
 
 ### ✨ Features
-- Feat(settings): admin-tunable build resources + concurrency cap ([39d1456](https://github.com/sislelabs/kuso/commit/39d14566387df43336d7b002fb9c99c45d1d9dbf))
+- Feat(settings): admin-tunable build resources + concurrency cap ([22f8564](https://github.com/sislelabs/kuso/commit/22f856474c03ecb9cdc613a1d7f983cdd85762a9))
 
 ### 🐛 Bug Fixes
-- Fix(builds): bump kaniko memory limit 1Gi → 2Gi for nixpacks snapshots ([0257cc1](https://github.com/sislelabs/kuso/commit/0257cc1b4983eab8f9a240cd2101cc5c3ab8f6df))
+- Fix(builds): bump kaniko memory limit 1Gi → 2Gi for nixpacks snapshots ([99edb92](https://github.com/sislelabs/kuso/commit/99edb9246bc8a9619bd9e15f8b4b3711a5d3b179))
 
 ## [0.9.1] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(install): kusocrons CRD + eager PriorityClass + pod-create race ([7f82f73](https://github.com/sislelabs/kuso/commit/7f82f7308fcaa9d226ac418563475fe21a61ab68))
-- Fix(install): drop Secret block from postgres.yaml ([6abc8ea](https://github.com/sislelabs/kuso/commit/6abc8eae60c3e2d06c9d4e55a2b010bd051223fc))
+- Fix(install): kusocrons CRD + eager PriorityClass + pod-create race ([aa9de32](https://github.com/sislelabs/kuso/commit/aa9de32b951ad96c745449e890e5981923c2d72a))
+- Fix(install): drop Secret block from postgres.yaml ([cc9ad85](https://github.com/sislelabs/kuso/commit/cc9ad8552f3c7d22c7cc8e8b8825ad2301d4f4a2))
 
 ## [0.9.0] — 2026-05-05
 
 ### Other
-- Release sign + build node pool + CRD schema golden + parity check ([c129fbe](https://github.com/sislelabs/kuso/commit/c129fbe183de005ccaf94b17583d489f4ed0dff2))
-- Hygiene: R4 R5 S6 S7 S10 from the v0.8.13 audit ([5c62204](https://github.com/sislelabs/kuso/commit/5c62204f72ffe9766e008607b47cb0cb19a30b6f))
-- Deploy: postgres StatefulSet + RollingUpdate for kuso-server ([06b25a4](https://github.com/sislelabs/kuso/commit/06b25a411c443d1c85bbda77b547a81dfc480f31))
-- Db: switch from SQLite to Postgres ([b391e0b](https://github.com/sislelabs/kuso/commit/b391e0bb74a2d52ebf90e5e590864993fe6b777b))
+- Release sign + build node pool + CRD schema golden + parity check ([367c0c2](https://github.com/sislelabs/kuso/commit/367c0c2301b6a336319e9c14cd4e1e6f3d6c5092))
+- Hygiene: R4 R5 S6 S7 S10 from the v0.8.13 audit ([98198cf](https://github.com/sislelabs/kuso/commit/98198cfd5ac21853d847658323e24ad1e755fc13))
+- Deploy: postgres StatefulSet + RollingUpdate for kuso-server ([1a277e0](https://github.com/sislelabs/kuso/commit/1a277e0834c6de8629bab128bb099dc7813b58e1))
+- Db: switch from SQLite to Postgres ([5fd2139](https://github.com/sislelabs/kuso/commit/5fd2139b18327fbfc655c784a32db5c6566df5de))
 
 ### ✨ Features
-- Feat(web): Errors tab on the service overlay ([66b7848](https://github.com/sislelabs/kuso/commit/66b78480da89800d8f22cd2d6970391fad870ccd))
-- Feat: Sentry-style error feed for deployed services ([82d51bb](https://github.com/sislelabs/kuso/commit/82d51bbb268071bd6892c0a9a6f78296bb598e4b))
+- Feat(web): Errors tab on the service overlay ([bf1642a](https://github.com/sislelabs/kuso/commit/bf1642a7e7ed61fa815fd5d1f415c6e2dd9b32d6))
+- Feat: Sentry-style error feed for deployed services ([295ee3b](https://github.com/sislelabs/kuso/commit/295ee3b5b07fc93288ae913303cf26460e0c433d))
 
 ## [0.8.13] — 2026-05-05
 
 ### Other
-- Hardening(security+resilience): authz, ssrf, cancel-respawn, sig-prep ([13703c1](https://github.com/sislelabs/kuso/commit/13703c16710517e88a1dfa02b7d1a0bb77ffccf4))
+- Hardening(security+resilience): authz, ssrf, cancel-respawn, sig-prep ([566a353](https://github.com/sislelabs/kuso/commit/566a353ea2033b35ea6ada4d2bd3b4ce3fde3f98))
 
 ## [0.8.12] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(builds): admission counts legacy-labelled pods + cap kaniko at 1Gi ([a0de3d7](https://github.com/sislelabs/kuso/commit/a0de3d7cf1f3cde04b684da1840aa72ac3631ea2))
+- Fix(builds): admission counts legacy-labelled pods + cap kaniko at 1Gi ([2802438](https://github.com/sislelabs/kuso/commit/280243889f4841acb0a89c8d07748c9760e1ef77))
 
 ## [0.8.11] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(canvas): age badge shows latest-build age, not env-CR age ([ff5e07f](https://github.com/sislelabs/kuso/commit/ff5e07fa18c71cc15821f1ab00dbf104543d8cd2))
+- Fix(canvas): age badge shows latest-build age, not env-CR age ([fd96df0](https://github.com/sislelabs/kuso/commit/fd96df01b4e2f75246b71191eb0123523e626dfa))
 
 ## [0.8.10] — 2026-05-05
 
 ### Other
-- Resilience(builds+platform): cluster-truth admission + auto-harden ([e349d73](https://github.com/sislelabs/kuso/commit/e349d73d6b0a2241184914c36eab3231afccb6bd))
+- Resilience(builds+platform): cluster-truth admission + auto-harden ([a8f5306](https://github.com/sislelabs/kuso/commit/a8f5306430ef887217c6b550447403d70735dd81))
 
 ## [0.8.9] — 2026-05-05
 
 ### Other
-- Hardening(builds): close TOCTOU, deflake retention, drop spoof surface ([b9df890](https://github.com/sislelabs/kuso/commit/b9df890f9e5982297cd5874bd0b2288d3cb732fb))
+- Hardening(builds): close TOCTOU, deflake retention, drop spoof surface ([5019498](https://github.com/sislelabs/kuso/commit/5019498ab4045d03f7a422b36b122fda23e15c75))
 
 ### ⚡ Performance
-- Perf(builds): persistent /nix store + lang dep cache + baked nixpacks image ([1197d84](https://github.com/sislelabs/kuso/commit/1197d8453d4e2f3e49a8e1ab468440839e64fb71))
+- Perf(builds): persistent /nix store + lang dep cache + baked nixpacks image ([c1cd7a7](https://github.com/sislelabs/kuso/commit/c1cd7a7fbfd6bbe82fc0af3aa23b16ea73027b33))
 
 ## [0.8.8] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(builds): gate queued-build kaniko Job on spec.image, not operator ([ca898b7](https://github.com/sislelabs/kuso/commit/ca898b70c30c9c72b24e264bc8db3bdc27bfff93))
+- Fix(builds): gate queued-build kaniko Job on spec.image, not operator ([b42c0ea](https://github.com/sislelabs/kuso/commit/b42c0eaf6b9a05fbca9c2c5125997df0491862b3))
 
 ## [0.8.7] — 2026-05-05
 
 ### ✨ Features
-- Feat(builds): real queue + trigger context + pod-phase log frames ([b045a73](https://github.com/sislelabs/kuso/commit/b045a737e0fbc1000da1d214eb06c8a65b3905ed))
+- Feat(builds): real queue + trigger context + pod-phase log frames ([665177a](https://github.com/sislelabs/kuso/commit/665177abe93cfb175c785f2561d7fe7fbbd487a4))
 
 ## [0.8.6] — 2026-05-05
 
 ### ✨ Features
-- Feat(builds): coolify-style deployment lifecycle (cancel, dur, log archive) ([7f7a07c](https://github.com/sislelabs/kuso/commit/7f7a07c7073875b1e604ea843b37a04dcde35cd2))
+- Feat(builds): coolify-style deployment lifecycle (cancel, dur, log archive) ([5ba3d0b](https://github.com/sislelabs/kuso/commit/5ba3d0b71663750390eefede98df08e4debe0352))
 
 ## [0.8.5] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(cleanup): skip pods+jobs owned by KusoBuild CRDs ([e05c772](https://github.com/sislelabs/kuso/commit/e05c772da114835242c237494cb3624cc7b6d664))
+- Fix(cleanup): skip pods+jobs owned by KusoBuild CRDs ([569c91e](https://github.com/sislelabs/kuso/commit/569c91eef1b0efe49bbb77d8031057846ed7984a))
 
 ## [0.8.4] — 2026-05-05
 
 ### ✨ Features
-- Feat: kuso-server resilience pack + cluster cleanup endpoint ([1a3333f](https://github.com/sislelabs/kuso/commit/1a3333f16b2a72724a8bdfdbfe6bfab638a0b18a))
+- Feat: kuso-server resilience pack + cluster cleanup endpoint ([bdca9f3](https://github.com/sislelabs/kuso/commit/bdca9f3f1cb8666abd771f47feabd1ed5295b45a))
 
 ## [0.8.3] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(canvas+ui): cron side panel, neutral border, uptime fallback, ([6a9e912](https://github.com/sislelabs/kuso/commit/6a9e91226e8b78bfec5cf9871dd806f2f625b35a))
+- Fix(canvas+ui): cron side panel, neutral border, uptime fallback, ([4f83fdd](https://github.com/sislelabs/kuso/commit/4f83fdd2fef24ac3d19da4ceddcae2d7fe203705))
 
 ### 🧹 Chores
-- Chore: post-review batch 2 — backup default, golden tests, delta ops, shared-addons doc ([cc7111f](https://github.com/sislelabs/kuso/commit/cc7111f3ed180b0d94e9a99c94bf3919ed059393))
+- Chore: post-review batch 2 — backup default, golden tests, delta ops, shared-addons doc ([8105a92](https://github.com/sislelabs/kuso/commit/8105a9264c8e1b14c322cfe0ca2772237fcbd995))
 
 ## [0.8.1] — 2026-05-05
 
 ### ✨ Features
-- Feat: mobile UX + cron edit overlay + CLI parity for v0.8 ([d264704](https://github.com/sislelabs/kuso/commit/d264704baec7aceb8ffede29744fe4c3ae00e958))
-- Feat: cron canvas node + friendly schedule picker + MinIO addon ([b80665c](https://github.com/sislelabs/kuso/commit/b80665cd387f417846520f29db7ae6c5561e2df4))
+- Feat: mobile UX + cron edit overlay + CLI parity for v0.8 ([00aa529](https://github.com/sislelabs/kuso/commit/00aa5291942f09f2fd0b09ac83b08debd5bfed57))
+- Feat: cron canvas node + friendly schedule picker + MinIO addon ([762fca6](https://github.com/sislelabs/kuso/commit/762fca64cfbd6d54f90c8b4a3b28c25593957223))
 
 ### 🧹 Chores
-- Chore: import other-agent changes — informer cache + docs + LE-prod default ([738bd74](https://github.com/sislelabs/kuso/commit/738bd74781140c26e59bf7e598b782ea6351bf8d))
+- Chore: import other-agent changes — informer cache + docs + LE-prod default ([8c1a09d](https://github.com/sislelabs/kuso/commit/8c1a09d435d74e4cd9762a3204ce7a24372d32ff))
 
 ## [0.8.0] — 2026-05-05
 
 ### ✨ Features
-- Feat(services): internal-only toggle skips Ingress ([c2ec390](https://github.com/sislelabs/kuso/commit/c2ec3907816393031f238c78bd8b166675b6dc2a))
+- Feat(services): internal-only toggle skips Ingress ([882d516](https://github.com/sislelabs/kuso/commit/882d5161d64dcc4ed9067bcc27cc77e0c8e906ce))
 
 ## [0.7.56] — 2026-05-05
 
 ### ✨ Features
-- Feat: canvas custom-domain URL + project-level always-on toggle ([f226f6c](https://github.com/sislelabs/kuso/commit/f226f6c6e60daba9752366a93b813a108dc253c8))
+- Feat: canvas custom-domain URL + project-level always-on toggle ([37d5b7a](https://github.com/sislelabs/kuso/commit/37d5b7a7b2a477e257eb64f7644d86013eae31bb))
 
 ## [0.7.55] — 2026-05-05
 
 ### ✨ Features
-- Feat(addons): instance dropdown lists registered shared servers ([5274e10](https://github.com/sislelabs/kuso/commit/5274e10739beab5702faa7e838f1da888167aef6))
+- Feat(addons): instance dropdown lists registered shared servers ([3e8f7ee](https://github.com/sislelabs/kuso/commit/3e8f7eed42eb8a29b38ea71dd0b68c1ffe5b281b))
 
 ## [0.7.54] — 2026-05-05
 
 ### ✨ Features
-- Feat(addons): backup schedule + retention via API + UI ([f054ee7](https://github.com/sislelabs/kuso/commit/f054ee7988e773fef4b7569afddcc4e291079be5))
+- Feat(addons): backup schedule + retention via API + UI ([9c24ef5](https://github.com/sislelabs/kuso/commit/9c24ef57bc3f0fd6d8d5588a0ed0211480531a4a))
 
 ## [0.7.53] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(s3-backup): restore reads conn from <release>-conn Secret ([d857ab3](https://github.com/sislelabs/kuso/commit/d857ab3b8f757f1fd17324e06770de488087752f))
-- Fix(s3-backup): three bugs found while testing against a self-hosted S3 ([15582b2](https://github.com/sislelabs/kuso/commit/15582b2384283fa8ec56813408fa6b29f78d2868))
+- Fix(s3-backup): restore reads conn from <release>-conn Secret ([e09191e](https://github.com/sislelabs/kuso/commit/e09191eeb0b908e2361875c2a8b6344980fbb997))
+- Fix(s3-backup): three bugs found while testing against a self-hosted S3 ([708b9fe](https://github.com/sislelabs/kuso/commit/708b9fe457c2c64c6c3fd8cc1327284c21997538))
 
 ## [0.7.52] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(envvars): reserve PORT / HOSTNAME / KUBERNETES_* ([61aed3e](https://github.com/sislelabs/kuso/commit/61aed3ede3fa13a48e3c1646f8d39296ecfd47e2))
+- Fix(envvars): reserve PORT / HOSTNAME / KUBERNETES_* ([8ed7039](https://github.com/sislelabs/kuso/commit/8ed7039bfb1531eb9bf6d5a3717dbd43be5f3a90))
 
 ## [0.7.50] — 2026-05-05
 
 ### ✨ Features
-- Feat(crd): allow KusoEnvironment.spec.additionalHosts ([49fa230](https://github.com/sislelabs/kuso/commit/49fa230bae94e13e77c4b845b258ad699b7eebe2))
-- Feat(domains): end-to-end custom domain support ([570037c](https://github.com/sislelabs/kuso/commit/570037ce3985f2c49dc9211984efe72204f3c06f))
+- Feat(crd): allow KusoEnvironment.spec.additionalHosts ([c8c66b5](https://github.com/sislelabs/kuso/commit/c8c66b5cb81c1296f21caf0514fdd6f451b2175a))
+- Feat(domains): end-to-end custom domain support ([cfb069e](https://github.com/sislelabs/kuso/commit/cfb069e7fcb351676452cf3d4f5e6a008a6ad49c))
 
 ## [0.7.49] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(settings): persistent save errors + add/remove domains list ([a720c35](https://github.com/sislelabs/kuso/commit/a720c350355db6f553b4a7e8131b8025cf7fd83b))
+- Fix(settings): persistent save errors + add/remove domains list ([21d433d](https://github.com/sislelabs/kuso/commit/21d433d6eaee19263a7e341c398bf8414ccf7cf1))
 
 ## [0.7.48] — 2026-05-05
 
 ### Other
-- Ui(buttons): lighten primary CTA in light mode ([71efc44](https://github.com/sislelabs/kuso/commit/71efc44002ec50a27308b204a9304e8b50a11db2))
+- Ui(buttons): lighten primary CTA in light mode ([1c6ea01](https://github.com/sislelabs/kuso/commit/1c6ea0191d504c783b75689611ccf03777051cb6))
 
 ## [0.7.47] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(invite): generalize parsePathname so /invite/<token> resolves ([d646187](https://github.com/sislelabs/kuso/commit/d646187dec1c1849db265848f05179f94c044816))
+- Fix(invite): generalize parsePathname so /invite/<token> resolves ([90d3c56](https://github.com/sislelabs/kuso/commit/90d3c56603e3efecac5361a5becd11bd3ff1f7c3))
 
 ## [0.7.46] — 2026-05-05
 
 ### 🐛 Bug Fixes
-- Fix(invite): read token from URL pathname, not Next's build placeholder ([dbf716b](https://github.com/sislelabs/kuso/commit/dbf716b3ae284ea75c1ca8798269f6935b97bcb7))
+- Fix(invite): read token from URL pathname, not Next's build placeholder ([d49df93](https://github.com/sislelabs/kuso/commit/d49df93fb9c3e2b406ae4bfbdd5b763dace18af1))
 
 ## [0.7.45] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(envvars): keep PORT in the ref picker ([6234990](https://github.com/sislelabs/kuso/commit/6234990699c532b87780bd37cf970a79a4150181))
+- Fix(envvars): keep PORT in the ref picker ([49cb37c](https://github.com/sislelabs/kuso/commit/49cb37c883bac2254798112ace6fd1da988fffa3))
 
 ## [0.7.44] — 2026-05-04
 
 ### ✨ Features
-- Feat: service display name + slim env-ref picker ([2cf631b](https://github.com/sislelabs/kuso/commit/2cf631b4fcce999309d2c5d93c758daab84f2bea))
+- Feat: service display name + slim env-ref picker ([3903a12](https://github.com/sislelabs/kuso/commit/3903a124badfd719b1ba4ca639be24afc144c069))
 
 ## [0.7.43] — 2026-05-04
 
 ### ✨ Features
-- Feat(canvas): drag-to-connect + PUBLIC_URL/PUBLIC_HOST refs ([25332ed](https://github.com/sislelabs/kuso/commit/25332ed1828735bdd9f4808e5ece9358353a5d8e))
+- Feat(canvas): drag-to-connect + PUBLIC_URL/PUBLIC_HOST refs ([3e55589](https://github.com/sislelabs/kuso/commit/3e555890f2b56305ff1df1ad9b0addb327ec7349))
 
 ## [0.7.42] — 2026-05-04
 
 ### ✨ Features
-- Feat(updates): add manual "Check for updates" button ([4ee5653](https://github.com/sislelabs/kuso/commit/4ee56539098f5c34234d73f2c1cc7b2c5fec1107))
+- Feat(updates): add manual "Check for updates" button ([593f918](https://github.com/sislelabs/kuso/commit/593f918ad9cee62851968bce2990767b6641d6d5))
 
 ## [0.7.41] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(projects): propagate service-level port + envVars to environments ([cd594bb](https://github.com/sislelabs/kuso/commit/cd594bb1f48ffe7ef294f6fc9a897ea729796bd5))
+- Fix(projects): propagate service-level port + envVars to environments ([28db47d](https://github.com/sislelabs/kuso/commit/28db47d638f381f1fc89830e6471115c017b703c))
 
 ## [0.7.40] — 2026-05-04
 
 ### ✨ Features
-- Feat(builds): supersede in-flight builds when a new one starts ([7e03acf](https://github.com/sislelabs/kuso/commit/7e03acf442713328ddd49ae5d07354e5822c9339))
+- Feat(builds): supersede in-flight builds when a new one starts ([da1bd30](https://github.com/sislelabs/kuso/commit/da1bd3070bd4ff4b07c41cc2ac97f2b37df4f1eb))
 
 ## [0.7.39] — 2026-05-04
 
 ### 🔨 Refactors
-- Refactor: split monoliths + extract db helpers ([eed3d98](https://github.com/sislelabs/kuso/commit/eed3d981ffbe385637a050bcfa769f873a6195d2))
+- Refactor: split monoliths + extract db helpers ([432bda7](https://github.com/sislelabs/kuso/commit/432bda727b69bf4cbcd27d151ee11e51a1f75161))
 
 ## [0.7.37] — 2026-05-04
 
 ### Other
-- Ui(canvas): uptime in header (bigger), build line in footer next to replicas ([3e5c702](https://github.com/sislelabs/kuso/commit/3e5c702eea7aa7808e81ff44d9b41828be148197))
+- Ui(canvas): uptime in header (bigger), build line in footer next to replicas ([3e83801](https://github.com/sislelabs/kuso/commit/3e83801bd030e2cdcd3dbb61faa657e154123a27))
 
 ## [0.7.36] — 2026-05-04
 
 ### Other
-- Ui: notification click-through, service node build line, square inputs ([ff253e7](https://github.com/sislelabs/kuso/commit/ff253e75236a5dd92f5fd9a2c9ed49b7b05191ca))
+- Ui: notification click-through, service node build line, square inputs ([61d9b57](https://github.com/sislelabs/kuso/commit/61d9b574d672c4b869c40a05b4ffd6ad0f504172))
 
 ### ✨ Features
-- Feat(builds): multi-language toolchain detection + nixpacks default ([9c7d5ea](https://github.com/sislelabs/kuso/commit/9c7d5eae4cb0706aff1c9e231240b21196c53806))
+- Feat(builds): multi-language toolchain detection + nixpacks default ([4316098](https://github.com/sislelabs/kuso/commit/43160985cefa15653874e36b3152a9801a7390f3))
 
 ### 🐛 Bug Fixes
-- Fix(builds): bake GOTOOLCHAIN into Dockerfile via sed (kaniko ignores --env at runtime) ([e473b28](https://github.com/sislelabs/kuso/commit/e473b281e76d7f5f46357d0ffae5c3ed7d12efe9))
+- Fix(builds): bake GOTOOLCHAIN into Dockerfile via sed (kaniko ignores --env at runtime) ([2615db5](https://github.com/sislelabs/kuso/commit/2615db5f51c855862781d90e67b9e820b7393f51))
 
 ## [0.7.34] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(builds): pin GOTOOLCHAIN to detected go.mod version ([187cb54](https://github.com/sislelabs/kuso/commit/187cb548504178069da323cf4e3aaf56b1decc3c))
+- Fix(builds): pin GOTOOLCHAIN to detected go.mod version ([0e41a0d](https://github.com/sislelabs/kuso/commit/0e41a0d2555ffbf0725b11dae244e4b43950c50e))
 
 ## [0.7.33] — 2026-05-04
 
 ### Other
-- Canvas: fold latest-build state into service-node color ([581ddd5](https://github.com/sislelabs/kuso/commit/581ddd5e4061bbfec4464c290525df906c0613b7))
+- Canvas: fold latest-build state into service-node color ([a24ea8b](https://github.com/sislelabs/kuso/commit/a24ea8bd97d8d2b56968d0392c0b0baa71fae142))
 
 ## [0.7.32] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(canvas): zero-replicas wins over stale phase=building (showed yellow on failed services) ([d1449f2](https://github.com/sislelabs/kuso/commit/d1449f2c0556ee206e21868ed8636a2196968c9d))
+- Fix(canvas): zero-replicas wins over stale phase=building (showed yellow on failed services) ([4e9b6a4](https://github.com/sislelabs/kuso/commit/4e9b6a4425cfb507bba1c63c024a335457a64980))
 
 ## [0.7.31] — 2026-05-04
 
 ### Other
-- Ui+build: failed canvas state, building yellow, input bg, themed toaster, nixpacks Go ([37fb249](https://github.com/sislelabs/kuso/commit/37fb249f24a822e41b897c9de72192ad12dad571))
+- Ui+build: failed canvas state, building yellow, input bg, themed toaster, nixpacks Go ([4a0bc4e](https://github.com/sislelabs/kuso/commit/4a0bc4ee42751fd58109a5b826d9379d81975921))
 
 ## [0.7.30] — 2026-05-04
 
 ### Other
-- Ui: default Button variant is now sage (positive action) ([f0a523e](https://github.com/sislelabs/kuso/commit/f0a523e132f31b0483d0712c2421456681f4538b))
+- Ui: default Button variant is now sage (positive action) ([d24c2e4](https://github.com/sislelabs/kuso/commit/d24c2e40f703238932873b8145986ed174e39fd7))
 
 ## [0.7.29] — 2026-05-04
 
 ### Other
-- Ui: drop ACTIVE pill, replicas color by load, add uptime + addon info ([bc9477a](https://github.com/sislelabs/kuso/commit/bc9477a52ff37c8f279682d5e467cbe947ee560f))
+- Ui: drop ACTIVE pill, replicas color by load, add uptime + addon info ([b13c3e6](https://github.com/sislelabs/kuso/commit/b13c3e6c59fb3a74caf01d98c909a41cd661ef94))
 
 ## [0.7.28] — 2026-05-04
 
 ### Other
-- Ui: orange (#EB6534) is now the universal accent ([f6c65c0](https://github.com/sislelabs/kuso/commit/f6c65c0c4723c5b9ebe5f2ba9fb7272892014226))
+- Ui: orange (#EB6534) is now the universal accent ([bee5457](https://github.com/sislelabs/kuso/commit/bee54575dde6fd1a981a750663e2867cae6fcb42))
 
 ## [0.7.27] — 2026-05-04
 
 ### Other
-- Ui: warm near-black ground (#131200) + slate/sage accents + orange action ([af43acd](https://github.com/sislelabs/kuso/commit/af43acd372c57cc4d422e743a9bb28144326376e))
+- Ui: warm near-black ground (#131200) + slate/sage accents + orange action ([6d614a1](https://github.com/sislelabs/kuso/commit/6d614a108b48870b9abf54fb86996711172612c1))
 
 ## [0.7.26] — 2026-05-04
 
 ### Other
-- Ui: midnight-navy (#011627) surfaces + half-height addon nodes ([cd14e5e](https://github.com/sislelabs/kuso/commit/cd14e5e978a361d02f7a4c93966a5e01b3a24c8b))
+- Ui: midnight-navy (#011627) surfaces + half-height addon nodes ([1fa6892](https://github.com/sislelabs/kuso/commit/1fa6892d75cf39be702cf8e06f8847bc7f2708f5))
 
 ## [0.7.25] — 2026-05-04
 
 ### Other
-- Ui: two-tier CTA system — orange primary, slate-blue secondary, thicker canvas borders ([17e59dc](https://github.com/sislelabs/kuso/commit/17e59dc7d2b416a4b010900306946810797eaec9))
+- Ui: two-tier CTA system — orange primary, slate-blue secondary, thicker canvas borders ([085649e](https://github.com/sislelabs/kuso/commit/085649e9337b939a594ce8928823bfe774221a81))
 
 ## [0.7.24] — 2026-05-04
 
 ### Other
-- Ui: solid CTAs use orange (palette complement), not slate-blue ([3b5b285](https://github.com/sislelabs/kuso/commit/3b5b2854ebb66b41d70233475e472031e7d650f6))
+- Ui: solid CTAs use orange (palette complement), not slate-blue ([fedf49a](https://github.com/sislelabs/kuso/commit/fedf49a49deaef110e9ed337d129ee21fbf2ec31))
 
 ## [0.7.23] — 2026-05-04
 
 ### Other
-- Ui: solid CTAs use slate-blue + cream, not pale periwinkle ([cdd0b08](https://github.com/sislelabs/kuso/commit/cdd0b08dbdf9fbee164463d6fcd6c05962ee59ea))
+- Ui: solid CTAs use slate-blue + cream, not pale periwinkle ([bdbf4e4](https://github.com/sislelabs/kuso/commit/bdbf4e4905a363f67e276afd293ec5bc9658c278))
 
 ## [0.7.22] — 2026-05-04
 
 ### Other
-- Ui: define --border-strong + brighten dark-mode border tokens ([61d72e2](https://github.com/sislelabs/kuso/commit/61d72e2dfa14a8756d991ae6601b240e124c9297))
+- Ui: define --border-strong + brighten dark-mode border tokens ([42377ce](https://github.com/sislelabs/kuso/commit/42377ce91e0269ead0c1bc92303ea22aba4ecf17))
 
 ### 🐛 Bug Fixes
-- Fix(install): apply deploy/prometheus.yaml so the Metrics tab populates ([4846110](https://github.com/sislelabs/kuso/commit/4846110ca9a741eda23c609028167843af1b5c77))
+- Fix(install): apply deploy/prometheus.yaml so the Metrics tab populates ([6288ed0](https://github.com/sislelabs/kuso/commit/6288ed0257826fad5dda75a3585a87a030435df3))
 
 ## [0.7.21] — 2026-05-04
 
 ### Other
-- Ui: full-palette dark theme + fixed-height canvas nodes ([f21f2f9](https://github.com/sislelabs/kuso/commit/f21f2f93cec55c4a9e866e57c73c76648fbec9aa))
+- Ui: full-palette dark theme + fixed-height canvas nodes ([a8f32b1](https://github.com/sislelabs/kuso/commit/a8f32b1f1885aaecec6f6f6578a5cecce78ed471))
 
 ## [0.7.20] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(auth): block app-shell render synchronously for pending users (was flashing settings/popovers) ([a82eb50](https://github.com/sislelabs/kuso/commit/a82eb50e552607c11f426e7f00f78bf5b3544928))
+- Fix(auth): block app-shell render synchronously for pending users (was flashing settings/popovers) ([fcb38ec](https://github.com/sislelabs/kuso/commit/fcb38ecb763ff3b92dcffd8f9dd3d655d69ae38e))
 
 ## [0.7.19] — 2026-05-04
 
 ### Other
-- Release speed + first-OAuth-admin + auto-LE-prod + aubergine palette ([78c8182](https://github.com/sislelabs/kuso/commit/78c8182914596bc63b1ef155fa6f45bfd9a1aae1))
+- Release speed + first-OAuth-admin + auto-LE-prod + aubergine palette ([eac6117](https://github.com/sislelabs/kuso/commit/eac6117ca44f22b4dc1860e14a3d6b265aea4938))
 
 ### 🧹 Chores
-- Chore: track build/{updater,backup}/ Dockerfile sources (was being swept by /build/ ignore) ([ea5e20f](https://github.com/sislelabs/kuso/commit/ea5e20f79e92c9f9199863e477eba9f9e44fc47e))
+- Chore: track build/{updater,backup}/ Dockerfile sources (was being swept by /build/ ignore) ([2ae94ba](https://github.com/sislelabs/kuso/commit/2ae94ba0cec66ce5600550fa59dd17a73f41b1df))
 
 ## [0.7.18] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(config): /api/auth/methods detects GitHub via App fallback too ([fb6e60d](https://github.com/sislelabs/kuso/commit/fb6e60def648e39e32013e2b092e8c83a44c3605))
+- Fix(config): /api/auth/methods detects GitHub via App fallback too ([279895f](https://github.com/sislelabs/kuso/commit/279895f9c364f7d9b211f672ecfd807ace45ef2b))
 
 ## [0.7.17] — 2026-05-04
 
 ### Other
-- Security: close cross-tenant + admin authz gaps from full-project review ([d152f47](https://github.com/sislelabs/kuso/commit/d152f47068bf6b75f15d1ed5219c480ac2eea565))
+- Security: close cross-tenant + admin authz gaps from full-project review ([e96d981](https://github.com/sislelabs/kuso/commit/e96d9814337fe6832cfe7c53fcd4288fc0bf0a4d))
 
 ### ⚡ Performance
-- Perf: tier-2 scalability fixes (logdb split, build cap, operator concurrency, registry gc) ([87c24a9](https://github.com/sislelabs/kuso/commit/87c24a9cd8ee15c74ce81bb4b7e5157818659072))
-- Perf: tier-1 scalability fixes (Describe cache, build dedup, async webhook) ([4623290](https://github.com/sislelabs/kuso/commit/46232905f65ace78563c438ed1ac1182399f347e))
+- Perf: tier-2 scalability fixes (logdb split, build cap, operator concurrency, registry gc) ([31b4dbc](https://github.com/sislelabs/kuso/commit/31b4dbc74dec7d95bca04fff0c1b52efc5a59e98))
+- Perf: tier-1 scalability fixes (Describe cache, build dedup, async webhook) ([5a499af](https://github.com/sislelabs/kuso/commit/5a499af67f826736eca8ec33dc82f8c4b2e4950f))
 
 ### ✨ Features
-- Feat(web): brand-aligned palette derived from kuso logo ([34ff1e4](https://github.com/sislelabs/kuso/commit/34ff1e494a5a26b15f68fdd889638fea7cb24439))
+- Feat(web): brand-aligned palette derived from kuso logo ([c734c2a](https://github.com/sislelabs/kuso/commit/c734c2a60c2cd383cce656c6660b3d253e1177e5))
 
 ### 🐛 Bug Fixes
-- Fix(release): retry gh release create on transient 502s ([77db565](https://github.com/sislelabs/kuso/commit/77db565262e5aa5731407d39b1c489fe83fae9cc))
-- Fix(release): two-phase GH release upload with retries (resists transient 404/422) ([1d5f3e5](https://github.com/sislelabs/kuso/commit/1d5f3e533324d7a7ddc47c0c619873a4df54eefa))
-- Fix(auth,install): GitHub sign-in works without re-pasting creds, HTTP→HTTPS redirect ([aef449f](https://github.com/sislelabs/kuso/commit/aef449fcb35a2d31a7deaf3dd0cf46c878b7a436))
-- Fix(release): resolve OPERATOR_VERSION before writing release.json ([2eabe1e](https://github.com/sislelabs/kuso/commit/2eabe1ecc13c1296f753155bdb8c5fc82f86630d))
+- Fix(release): retry gh release create on transient 502s ([26d3c4a](https://github.com/sislelabs/kuso/commit/26d3c4acc40ba4b385e3f16eef10a07d0f96a90a))
+- Fix(release): two-phase GH release upload with retries (resists transient 404/422) ([68d9e98](https://github.com/sislelabs/kuso/commit/68d9e98fd846d37a3cd4234235a1c45bc9e6fb8b))
+- Fix(auth,install): GitHub sign-in works without re-pasting creds, HTTP→HTTPS redirect ([7f7c2a2](https://github.com/sislelabs/kuso/commit/7f7c2a29aeee2a07fe9d4e627254c9305e57186d))
+- Fix(release): resolve OPERATOR_VERSION before writing release.json ([0b95e30](https://github.com/sislelabs/kuso/commit/0b95e30323c9978b699537b45f325354c5fcc6e3))
 
 ## [0.7.16] — 2026-05-04
 
 ### 🐛 Bug Fixes
-- Fix(release): query ghcr for latest existing operator tag (was guessing wrong) ([aff7f44](https://github.com/sislelabs/kuso/commit/aff7f44f98cb06c9a638e76686c415b9229c2fc3))
-- Fix(release): pin operator image to last actually-built tag ([569a11b](https://github.com/sislelabs/kuso/commit/569a11b2754d829f99ab9f8fb54c93acdfe5d0fc))
+- Fix(release): query ghcr for latest existing operator tag (was guessing wrong) ([d0133cf](https://github.com/sislelabs/kuso/commit/d0133cf6f6adab9db0567e881dc9afe6ff2bab38))
+- Fix(release): pin operator image to last actually-built tag ([9ec6255](https://github.com/sislelabs/kuso/commit/9ec6255cb420fc3c6968ac331079df4eb95cb4cc))
 
 ## [0.7.15] — 2026-05-04
 
 ### ✨ Features
-- Feat(updater): bake updater image into release.json + handle nil RawPost body ([80d7838](https://github.com/sislelabs/kuso/commit/80d783824f762f6e6adf24309e39a2d4c92fec04))
+- Feat(updater): bake updater image into release.json + handle nil RawPost body ([9b03b58](https://github.com/sislelabs/kuso/commit/9b03b58f8c3828588fd55baab95a6f2806aa6ec5))
 
 ## [0.7.14] — 2026-05-04
 
 ### ✨ Features
-- Feat(updater): support pinned --version on kuso upgrade + add kuso github configure ([8c1fe3e](https://github.com/sislelabs/kuso/commit/8c1fe3ed6e4766d1959c3f5bd0c5372bd7e5e328))
+- Feat(updater): support pinned --version on kuso upgrade + add kuso github configure ([49d2331](https://github.com/sislelabs/kuso/commit/49d2331ced07033045f09fee4cf7b16923e6d74e))
 
 ## [0.7.13] — 2026-05-04
 
 ### Other
-- Release tooling — CI workflow, dry-run, CHANGELOG, cleaner Makefile ([a59bf1f](https://github.com/sislelabs/kuso/commit/a59bf1f12a25aa0fedb3070f732ce2b1811da247))
+- Release tooling — CI workflow, dry-run, CHANGELOG, cleaner Makefile ([7665dba](https://github.com/sislelabs/kuso/commit/7665dba3d3d945df596166eda74f6cf876f16601))
 
 ### 🐛 Bug Fixes
-- Fix(release): npm fallback in release.sh + npm cache in CI ([982f820](https://github.com/sislelabs/kuso/commit/982f820aca83cade170557db8f6ef9518bb206e2))
-- Fix(release): use --unreleased not --current for GH notes ([607bc15](https://github.com/sislelabs/kuso/commit/607bc159e7a84605b87aa379ae7a070aefe4ced1))
-- Fix(release): gate /healthz check behind dry-run too ([2e25a2c](https://github.com/sislelabs/kuso/commit/2e25a2c357ca4daaa02c3a1083b7dca9dcb7a8b4))
+- Fix(release): npm fallback in release.sh + npm cache in CI ([4f498c7](https://github.com/sislelabs/kuso/commit/4f498c7785bd8387b3a9042b0eb1383ca72271d2))
+- Fix(release): use --unreleased not --current for GH notes ([cfc611c](https://github.com/sislelabs/kuso/commit/cfc611c028f7d231c25519e7d41b07ce21f21c57))
+- Fix(release): gate /healthz check behind dry-run too ([087af19](https://github.com/sislelabs/kuso/commit/087af1965fe2e7d30dfeb3bd5208b5738c77dbfa))
 
 ## [0.7.12] — 2026-05-04
 
 ### Other
-- Install.sh: point users to /settings/github for App setup ([a592663](https://github.com/sislelabs/kuso/commit/a5926636fc0e0ec623f1b98abac191998161e072))
+- Install.sh: point users to /settings/github for App setup ([fb47662](https://github.com/sislelabs/kuso/commit/fb476628e8211e2b8ec0ed05f07c64d9620aaa90))
 
 ## [0.7.11] — 2026-05-04
 
 ### Other
-- Go.sum: add transitive deps for remotecommand exec (spdystream, flowrate) ([29a9ecb](https://github.com/sislelabs/kuso/commit/29a9ecb932d3cdd84e82de2c4eccf3109267690a))
+- Go.sum: add transitive deps for remotecommand exec (spdystream, flowrate) ([56a7fb9](https://github.com/sislelabs/kuso/commit/56a7fb967a75b15bd3d881adee2f25c632c8323b))
 
 ### ✨ Features
-- Feat: v0.3.4 — fix builds, persist canvas, bulk env editor, editable settings ([05956ef](https://github.com/sislelabs/kuso/commit/05956efcde861b1f4ff1a474e75199c3d8eff1bb))
-- Feat(web): v0.3.3 — drop left sidebar, fold admin items into user menu ([7d6956d](https://github.com/sislelabs/kuso/commit/7d6956d5fbd79d2330c6e3f367a2abec73bd99f0))
-- Feat(web): v0.3.2 — overlay sharpness, denser dropdowns, slim sidebar, profile + projects refresh ([1291906](https://github.com/sislelabs/kuso/commit/12919060c94887d8ba3234b8309ddd0661f4124e))
-- Feat(web): canvas-only project view, right-click menus, labels-only nodes ([84a032a](https://github.com/sislelabs/kuso/commit/84a032ac8a3d75a2a0d18fe046f1f7a7615c38a8))
-- Feat(web): header-as-nav + servers in nav + icon-rail sidebar ([8baa90a](https://github.com/sislelabs/kuso/commit/8baa90a6e79f28cf7216346a07eedb5d3896ada2))
-- Feat(web): service overlay panel — clicking a service opens an in-page sheet ([6a69830](https://github.com/sislelabs/kuso/commit/6a698302db8df962a735d1769779b936819d0a12))
+- Feat: v0.3.4 — fix builds, persist canvas, bulk env editor, editable settings ([046e7c7](https://github.com/sislelabs/kuso/commit/046e7c7db8ba98bd0fcbddd9202502e569bfc06b))
+- Feat(web): v0.3.3 — drop left sidebar, fold admin items into user menu ([78652fc](https://github.com/sislelabs/kuso/commit/78652fcd07bcfc6e61fe2e4647698b96d4cda2de))
+- Feat(web): v0.3.2 — overlay sharpness, denser dropdowns, slim sidebar, profile + projects refresh ([9fbc1a4](https://github.com/sislelabs/kuso/commit/9fbc1a4aea2b8cd6e4f60808eda43dd26c6704fe))
+- Feat(web): canvas-only project view, right-click menus, labels-only nodes ([f9af46a](https://github.com/sislelabs/kuso/commit/f9af46ab11441fa7079518230c714cb5e718e4b3))
+- Feat(web): header-as-nav + servers in nav + icon-rail sidebar ([fea15fc](https://github.com/sislelabs/kuso/commit/fea15fc618e6f3bc169dd21cd975f4b8f0a3aca8))
+- Feat(web): service overlay panel — clicking a service opens an in-page sheet ([e84ae34](https://github.com/sislelabs/kuso/commit/e84ae3430b6a04e678b5ff9ccb8173302a562fc4))
 
 ### 🐛 Bug Fixes
-- Fix(cli,install): honor KUSO_INSECURE for staging certs + surface reseeded GitHub App ([4f505a5](https://github.com/sislelabs/kuso/commit/4f505a55c70779dfe3d4d9edf1d0314404fd38aa))
-- Fix(install): default KUSO_REF=main and die on CRD failures ([581d2ca](https://github.com/sislelabs/kuso/commit/581d2ca848cf87342024be5dc609d2c86fc97d00))
-- Fix(web): cookie wins over localStorage so post-OAuth handoff isn't blocked by stale token ([d797c2d](https://github.com/sislelabs/kuso/commit/d797c2d58f1d541955f5e1010785acd40ee50c30))
-- Fix(web): service URL uses short name, canvas zoom + scroll + minimap, sidebar params ([ed7ef7c](https://github.com/sislelabs/kuso/commit/ed7ef7cdee8f154cc1589bfc6a0315ff93a26556))
-- Fix(web): read dynamic route params from pathname, not the static-export placeholder ([5408dc8](https://github.com/sislelabs/kuso/commit/5408dc8a24ece58a4527b8a2aac2f1380948d4e7))
-- Fix: repo-picker search + dynamic-segment SPA routing ([8962b75](https://github.com/sislelabs/kuso/commit/8962b75641511f2438a10a8bf4442d1ad7ffd986))
-- Fix(web): match server's GithubInstallation wire shape ([f91c379](https://github.com/sislelabs/kuso/commit/f91c3795db89443ec6d758213e6fb4ee50ddfcc6))
-- Fix(spa): resolve Next.js export layout for /projects/new + sibling routes ([7075041](https://github.com/sislelabs/kuso/commit/7075041640aeef8ed52d4f222bee3cef1d6e5df1))
-- Fix(web): hydrate JWT from cookie on first load after OAuth callback ([ad5c078](https://github.com/sislelabs/kuso/commit/ad5c07820c850e8ddacf724dcb01d3515dcafd91))
+- Fix(cli,install): honor KUSO_INSECURE for staging certs + surface reseeded GitHub App ([9e4c334](https://github.com/sislelabs/kuso/commit/9e4c334c966e05bb2ff753151bf56e0a643785a8))
+- Fix(install): default KUSO_REF=main and die on CRD failures ([d682fc2](https://github.com/sislelabs/kuso/commit/d682fc2b114751e9669988c36a95a813febc7b92))
+- Fix(web): cookie wins over localStorage so post-OAuth handoff isn't blocked by stale token ([b6dc7ad](https://github.com/sislelabs/kuso/commit/b6dc7ad2083577e59e367262abdabe403735c6f1))
+- Fix(web): service URL uses short name, canvas zoom + scroll + minimap, sidebar params ([ab526a5](https://github.com/sislelabs/kuso/commit/ab526a5c80ae9062795f262828773919f7e6dca4))
+- Fix(web): read dynamic route params from pathname, not the static-export placeholder ([0e55432](https://github.com/sislelabs/kuso/commit/0e5543291cf0eaaa4b106a81ced42967f890a014))
+- Fix: repo-picker search + dynamic-segment SPA routing ([5b93d92](https://github.com/sislelabs/kuso/commit/5b93d927dbdbc35d39ce4a2088ef787617867622))
+- Fix(web): match server's GithubInstallation wire shape ([69237bd](https://github.com/sislelabs/kuso/commit/69237bde9f961cb72c5c9abf7adc2198cde141e2))
+- Fix(spa): resolve Next.js export layout for /projects/new + sibling routes ([30bad0f](https://github.com/sislelabs/kuso/commit/30bad0f8de15b0c2a1663c0b604b164f833afa2c))
+- Fix(web): hydrate JWT from cookie on first load after OAuth callback ([4e19008](https://github.com/sislelabs/kuso/commit/4e190081ed633c5cc593be518b55c07850982519))
 
 ### 📝 Docs
-- Docs: extend CLAUDE.md with architecture cheatsheet + active roadmap ([e58079e](https://github.com/sislelabs/kuso/commit/e58079e9dba3e054dbdf31c3afb3d9f3de4466ad))
+- Docs: extend CLAUDE.md with architecture cheatsheet + active roadmap ([4aaed3e](https://github.com/sislelabs/kuso/commit/4aaed3e4e0f095bc13f14db4ecb62539a2c211f9))
 
 ## [0.2.1] — 2026-05-02
 
 ### ✨ Features
-- Feat(web): Phase H - cmd palette + landing page ([d678d0b](https://github.com/sislelabs/kuso/commit/d678d0b159f72fd866f794547a7d9b0dbe2aac94))
-- Feat(web): Phase G - canvas (React Flow) ([bbc6e0c](https://github.com/sislelabs/kuso/commit/bbc6e0c8af4ae840c99e38909d451dd334624dcf))
-- Feat: Phase F - project creation fast path + Next default cutover ([94ac383](https://github.com/sislelabs/kuso/commit/94ac3839167efc55ea3f7e7fc06f5f479799bef6))
-- Feat: Phase E - backend additions + var-ref parser ([5a74def](https://github.com/sislelabs/kuso/commit/5a74def4843fcfc759a5698edc78af7498382bc3))
-- Feat: Phase D - WebSocket log streaming ([4ac29e2](https://github.com/sislelabs/kuso/commit/4ac29e2a62ea699baae0336ddbfc5cec892de318))
-- Feat(web): Phase C - project/service detail, env vars editor, activity, settings ([6b9610a](https://github.com/sislelabs/kuso/commit/6b9610a1d60f8243a4dbfbc617ad7fbdd982ba4d))
-- Feat(web): Phase B - app shell + projects list ([6805688](https://github.com/sislelabs/kuso/commit/68056880f00054e64d37df4518c6abe84a0720b7))
-- Feat(server-go): dual-embed legacy + next dists, KUSO_FRONTEND switch ([18c42eb](https://github.com/sislelabs/kuso/commit/18c42ebf141daa4446796ca12d1d284959eae024))
-- Feat(web): login page with local + GitHub + OAuth2 sign-in ([a8326e5](https://github.com/sislelabs/kuso/commit/a8326e5cfe0878eb290cc3e34786a876088ce9d0))
-- Feat(web): AuthGate component and (app) layout ([7f4f3ea](https://github.com/sislelabs/kuso/commit/7f4f3ea9c0e4999c3de0dea8239c596f30db162e))
-- Feat(web): auth feature - api, schemas, useSession/useLogin/useSignOut ([92c14ab](https://github.com/sislelabs/kuso/commit/92c14abec586573bd1bef4419eba6761c681f685))
-- Feat(web): Logo and ErrorBoundary shared components ([aa76acb](https://github.com/sislelabs/kuso/commit/aa76acb65074edc047d7c0b801e6d112c39084ae))
-- Feat(web): api-client wrapper with JWT injection and ApiError ([63882c6](https://github.com/sislelabs/kuso/commit/63882c64429364fbe613061404e2b594df2af0b1))
-- Feat(web): root layout with fonts, theme, query client, toaster ([06c5f2f](https://github.com/sislelabs/kuso/commit/06c5f2f967ed7cec20c804e598da886a1c8599d2))
-- Feat(web): tailwind 4 + design tokens + cn helper ([d77122b](https://github.com/sislelabs/kuso/commit/d77122bcae2eac97c98ce513a0b825a17c508b91))
-- Feat(web): initialize Next.js 16 project scaffold ([160c8e9](https://github.com/sislelabs/kuso/commit/160c8e904c5754d59a8274a90e9f743466ed7333))
+- Feat(web): Phase H - cmd palette + landing page ([d513445](https://github.com/sislelabs/kuso/commit/d5134451a8ef5ec31b0d11e5b0a31bf2c07fe170))
+- Feat(web): Phase G - canvas (React Flow) ([18541ac](https://github.com/sislelabs/kuso/commit/18541ac0b760527b339e93cb93d9b217b9891398))
+- Feat: Phase F - project creation fast path + Next default cutover ([fb7fb8c](https://github.com/sislelabs/kuso/commit/fb7fb8cc53850c23fd7baa1162e4bd3d3689a57b))
+- Feat: Phase E - backend additions + var-ref parser ([1596d22](https://github.com/sislelabs/kuso/commit/1596d2270d923c23d5656953f6c5a4e1f825b047))
+- Feat: Phase D - WebSocket log streaming ([0a909bf](https://github.com/sislelabs/kuso/commit/0a909bfe93f57d85a67bbbcdec6430b1086973c9))
+- Feat(web): Phase C - project/service detail, env vars editor, activity, settings ([bb4c574](https://github.com/sislelabs/kuso/commit/bb4c57489bf213a9ab79d17342c6f2c1fa1c8a30))
+- Feat(web): Phase B - app shell + projects list ([8156f78](https://github.com/sislelabs/kuso/commit/8156f78f60de7ded4e229044e6a99b84c9777d4c))
+- Feat(server-go): dual-embed legacy + next dists, KUSO_FRONTEND switch ([ead8d5c](https://github.com/sislelabs/kuso/commit/ead8d5c64b701e17266cecebeef9023c9b563475))
+- Feat(web): login page with local + GitHub + OAuth2 sign-in ([177a6c5](https://github.com/sislelabs/kuso/commit/177a6c57c68de140a709c66837fcdcba27f293aa))
+- Feat(web): AuthGate component and (app) layout ([9d30c24](https://github.com/sislelabs/kuso/commit/9d30c2465eb3fca29362294c7ade6e118d3f1da2))
+- Feat(web): auth feature - api, schemas, useSession/useLogin/useSignOut ([5a9a16c](https://github.com/sislelabs/kuso/commit/5a9a16c16246307e4029a8efe8114e784247d63c))
+- Feat(web): Logo and ErrorBoundary shared components ([60384e9](https://github.com/sislelabs/kuso/commit/60384e925f0e9fa455814e4846853aac4e3c4dff))
+- Feat(web): api-client wrapper with JWT injection and ApiError ([223caab](https://github.com/sislelabs/kuso/commit/223caab7768a5f77d66ee88ac241d4bed384162d))
+- Feat(web): root layout with fonts, theme, query client, toaster ([09b2bb5](https://github.com/sislelabs/kuso/commit/09b2bb5a6c7eb71c01f2468b056d4008f259337f))
+- Feat(web): tailwind 4 + design tokens + cn helper ([d4c6207](https://github.com/sislelabs/kuso/commit/d4c6207fa336159ccd97e1310c14eee4559baa44))
+- Feat(web): initialize Next.js 16 project scaffold ([7477244](https://github.com/sislelabs/kuso/commit/7477244e7b771918fdcc1d6e3e764e25685fd1ba))
 
 ### 👷 CI
-- Ci: add web/ build job; switch web embed to all: prefix ([da69394](https://github.com/sislelabs/kuso/commit/da69394fc5bbbf34ebd25142083a98e8a98ce72c))
+- Ci: add web/ build job; switch web embed to all: prefix ([5c46bf0](https://github.com/sislelabs/kuso/commit/5c46bf0dabbd6e24c96851f09c55e27bacce22b1))
 
 ### 📝 Docs
-- Docs: README updates for web/ frontend ([6980ac9](https://github.com/sislelabs/kuso/commit/6980ac9643a4a4aaab0463c6110d03277699b8e6))
-- Docs: implementation plan for Phase A (web/ scaffold + auth) ([33e27dc](https://github.com/sislelabs/kuso/commit/33e27dc7e6bf0cac6ee3e6890d46b88725b0d9fb))
-- Docs: spec for Next.js frontend rewrite with Railway-style UX ([60a9a67](https://github.com/sislelabs/kuso/commit/60a9a67b42dc99bdd0788aa020744329ca3a971e))
+- Docs: README updates for web/ frontend ([6189587](https://github.com/sislelabs/kuso/commit/61895876b324a4f9cbeb568c291a460fd82bfb6b))
+- Docs: implementation plan for Phase A (web/ scaffold + auth) ([4da7462](https://github.com/sislelabs/kuso/commit/4da7462c35985008a6b7177996ba1d40d8e75e76))
+- Docs: spec for Next.js frontend rewrite with Railway-style UX ([63d874f](https://github.com/sislelabs/kuso/commit/63d874f5b632143f55859fb6be5faff129c55d06))
 
 ### 🧹 Chores
-- Chore: delete Vue legacy frontend; collapse dual-embed to single dist ([695d31b](https://github.com/sislelabs/kuso/commit/695d31be419cac9344a758843d9fa443b8628d4e))
+- Chore: delete Vue legacy frontend; collapse dual-embed to single dist ([061f3c9](https://github.com/sislelabs/kuso/commit/061f3c945fab6e25681f4dc446eb2bd991d95a63))
 
 ## [0.2.0] — 2026-05-02
 
 ### Other
-- Hack/install.sh: point at deploy/server-go.yaml + Go image ([ebebf8f](https://github.com/sislelabs/kuso/commit/ebebf8f51d13abe5897c8efcb08bc8e06a7afc9e))
-- Cli: --yes flag on destructive deletes + --expires-at alias on token create ([e020f28](https://github.com/sislelabs/kuso/commit/e020f282b906630e14a9a8a5ceaf5f71049aefb2))
-- Rewrite: prismaTime adapter + admin bootstrap + Hetzner cutover ([8676123](https://github.com/sislelabs/kuso/commit/8676123a95c068a2640fd2aec5816e02413005d8))
-- Rewrite: phases 18-22 admin tokens + audit + events + cleanup + SPA ([22c019a](https://github.com/sislelabs/kuso/commit/22c019aff6b9afdaf845ff9c0d90ec48273c515a))
-- Rewrite: phases 16-17 github admin endpoints + OAuth sign-in ([23e5b1a](https://github.com/sislelabs/kuso/commit/23e5b1a4734d90815c5098786cc7ed787360a4b7))
-- Rewrite: phases 14-15 groups CRUD + notifications ([b3d964e](https://github.com/sislelabs/kuso/commit/b3d964e20155f74198783e4ffdbf11b9e47b7b9b))
-- Rewrite: phases 11-13 addons + users CRUD + roles CRUD ([9ab6355](https://github.com/sislelabs/kuso/commit/9ab63551deb213bfa66e7c297491ce4a7f72010d))
-- Rewrite: phase 9 config service + phase 10 status service ([cf6f7f8](https://github.com/sislelabs/kuso/commit/cf6f7f8d068cb398dfe24dd3de495f2f88d3a479))
-- Rewrite: phase 7 logs + phase 8 admin CRUD + container fixes ([66726e3](https://github.com/sislelabs/kuso/commit/66726e3e0da977b98512b1d247617400aba7abb3))
-- Rewrite: phase 6 GitHub App + webhook (push/PR dispatch) ([6d0d318](https://github.com/sislelabs/kuso/commit/6d0d318e4c2c456de96226d8bf6982f6374019ef))
-- Rewrite: phase 5 builds (KusoBuild lifecycle + status poller) ([fa6ba6d](https://github.com/sislelabs/kuso/commit/fa6ba6dff851e6fe45d287af474895537c016daa))
-- Rewrite: phase 4 secrets + secretsRev (race-free) ([e997d7b](https://github.com/sislelabs/kuso/commit/e997d7bcdf76fcbf514cc8c8106b9d9dfb21f7af))
-- Rewrite: phase 3 projects + services + env CRUD ([191cace](https://github.com/sislelabs/kuso/commit/191cace41184cbe522f9e69e9b387736a2cc9c09))
-- Rewrite: phase 2 db + auth (login + JWT) ([f35b98e](https://github.com/sislelabs/kuso/commit/f35b98e907495ee17b584cf4a403b07a91e73ea2))
-- Rewrite: phase 1 kube client + typed CRD wrappers (#2) ([ad803b2](https://github.com/sislelabs/kuso/commit/ad803b266f5a46284b9db740a5f3b9a8f4655a7d))
-- Rewrite: phase 0 scaffold for Go server (server-go/) (#1) ([2a22a3f](https://github.com/sislelabs/kuso/commit/2a22a3ff5c5cd9009ef794998c66f9784b216215))
-- Server(v0.2): preview env TTL cleanup reconciler (Phase 6) ([10b87ca](https://github.com/sislelabs/kuso/commit/10b87cab16adce95d34feb5a364da31ae479b6b4))
-- Cli + mcp(v0.2): project/service/env/addon surface (Phase 5) ([4f6b259](https://github.com/sislelabs/kuso/commit/4f6b259f5283982e361d74be548ff1cb69070d8d))
-- Client(v0.2): projects-first UI redesign (Phase 4) ([7f27a9b](https://github.com/sislelabs/kuso/commit/7f27a9b4dd896f51c71f0fafb0a17006ae11803c))
-- Server(v0.2): GitHub App integration (Phase 3) ([62d3153](https://github.com/sislelabs/kuso/commit/62d3153f2480289a3b11e29ea2f26643c0c41a20))
-- Server(v0.2): add projects API surface (Phase 2) ([70c1e4a](https://github.com/sislelabs/kuso/commit/70c1e4accc793d2ad458d389da33959c2c42f575))
-- Operator(v0.2): replace pipelines/apps CRDs with projects/services/envs/addons ([f69ba4f](https://github.com/sislelabs/kuso/commit/f69ba4fdb5d6a313bd944834fa2948eb5e26f209))
+- Hack/install.sh: point at deploy/server-go.yaml + Go image ([8519234](https://github.com/sislelabs/kuso/commit/8519234d121fa34d83035e83a1c71e2e48486657))
+- Cli: --yes flag on destructive deletes + --expires-at alias on token create ([d1bc685](https://github.com/sislelabs/kuso/commit/d1bc685f01aaac52c513201fd58c535fbfd74ea3))
+- Rewrite: prismaTime adapter + admin bootstrap + Hetzner cutover ([0aef9a2](https://github.com/sislelabs/kuso/commit/0aef9a20836c12b43424c63b9fed7c4446ae5339))
+- Rewrite: phases 18-22 admin tokens + audit + events + cleanup + SPA ([029f1fe](https://github.com/sislelabs/kuso/commit/029f1feaf7ef2abc877a5bee3f8ca85af8fa4b6e))
+- Rewrite: phases 16-17 github admin endpoints + OAuth sign-in ([6a9b67b](https://github.com/sislelabs/kuso/commit/6a9b67bbc1043c01f1d460d2593afe0c71c43d99))
+- Rewrite: phases 14-15 groups CRUD + notifications ([ee0a892](https://github.com/sislelabs/kuso/commit/ee0a8927431748ba5047bce223bc07b1f8d5944f))
+- Rewrite: phases 11-13 addons + users CRUD + roles CRUD ([453c47f](https://github.com/sislelabs/kuso/commit/453c47feb30105d6a29c388dc81225598a5b1853))
+- Rewrite: phase 9 config service + phase 10 status service ([3e4369e](https://github.com/sislelabs/kuso/commit/3e4369e4278cc1710835c16fe05e88fce1bc1ca5))
+- Rewrite: phase 7 logs + phase 8 admin CRUD + container fixes ([5b87ded](https://github.com/sislelabs/kuso/commit/5b87ded5b89f4748395a4ec67e577d907606bcfe))
+- Rewrite: phase 6 GitHub App + webhook (push/PR dispatch) ([3c050ad](https://github.com/sislelabs/kuso/commit/3c050ad9f20cd56a5cf39f636adf2355573bf406))
+- Rewrite: phase 5 builds (KusoBuild lifecycle + status poller) ([de0e931](https://github.com/sislelabs/kuso/commit/de0e93175804578cb86a49c9837530f71b62211f))
+- Rewrite: phase 4 secrets + secretsRev (race-free) ([df555aa](https://github.com/sislelabs/kuso/commit/df555aa12997ff3e4d0bd47c8c34d174153bf20c))
+- Rewrite: phase 3 projects + services + env CRUD ([56f9355](https://github.com/sislelabs/kuso/commit/56f9355b7d5d54c8049683cce6fb1050e8882842))
+- Rewrite: phase 2 db + auth (login + JWT) ([216da2a](https://github.com/sislelabs/kuso/commit/216da2a418c6a6b64dd46ae5b33e9a5f6014b52d))
+- Rewrite: phase 1 kube client + typed CRD wrappers (#2) ([8df1708](https://github.com/sislelabs/kuso/commit/8df17085e943aaf75bf077fabaf7ea26479fdad5))
+- Rewrite: phase 0 scaffold for Go server (server-go/) (#1) ([192156a](https://github.com/sislelabs/kuso/commit/192156ae6d9f46e0475b10b67af28ea0c31fdaee))
+- Server(v0.2): preview env TTL cleanup reconciler (Phase 6) ([c7294d7](https://github.com/sislelabs/kuso/commit/c7294d7c72193e1ab3b2b6409b6b7f2b172002b0))
+- Cli + mcp(v0.2): project/service/env/addon surface (Phase 5) ([ce60b93](https://github.com/sislelabs/kuso/commit/ce60b93dd62735a5686bcc189479b2f6e4288203))
+- Client(v0.2): projects-first UI redesign (Phase 4) ([d7ad9dc](https://github.com/sislelabs/kuso/commit/d7ad9dca0bd0d5816bd6c77379c0eec1ebe9428f))
+- Server(v0.2): GitHub App integration (Phase 3) ([1b37c58](https://github.com/sislelabs/kuso/commit/1b37c587991568fc9130db6c487eb3e4869d702b))
+- Server(v0.2): add projects API surface (Phase 2) ([7dd3c64](https://github.com/sislelabs/kuso/commit/7dd3c6476a0312c63a2582ee2592e690b492543e))
+- Operator(v0.2): replace pipelines/apps CRDs with projects/services/envs/addons ([5fa1e04](https://github.com/sislelabs/kuso/commit/5fa1e04cd43b6a2a850fe142ea3507f081579cd9))
 
 ### ✨ Features
-- Feat: PATCH /api/projects, buildpacks+static runtimes, OAuth tests, backup, multi-tenancy ([fcd3ada](https://github.com/sislelabs/kuso/commit/fcd3ada2d58019501acdf9050cdc1d45abdb7b83))
-- Feat: nixpacks build strategy + correct kaniko paths + helm finalizer name ([338db2c](https://github.com/sislelabs/kuso/commit/338db2cd81c45867a57809320d7fe2475759998d))
-- Feat(secrets): per-environment scoping with auto pod-roll on value changes ([f17285b](https://github.com/sislelabs/kuso/commit/f17285ba9f0a5b9e892b3e9563059ffd9ca5714f))
-- Feat: install.sh polish + kuso token CRUD + kuso logs ([0335bc2](https://github.com/sislelabs/kuso/commit/0335bc2e5693ad72d65ec2e2aa96e4b82609ec30))
-- Feat(cli,server): full e2e via CLI — project to running URL with secrets ([3204342](https://github.com/sislelabs/kuso/commit/3204342f9534411c42d986796d19b79c2c606e4f))
-- Feat(builds,ui): kuso build pipeline end-to-end (Phase A) ([b2761c1](https://github.com/sislelabs/kuso/commit/b2761c19db3fed89057c069dd90a143a0c985428))
-- Feat: end-to-end install — Hetzner, ghcr images, hello-world deploy ([c9c3fa6](https://github.com/sislelabs/kuso/commit/c9c3fa6703bc73f5e748e8a4db1c7be0db99f2ca))
-- Feat(cli): add agent-friendly 'kuso get' command tree ([58ab004](https://github.com/sislelabs/kuso/commit/58ab00485c060f31b68c826839037e7c8e5653d9))
-- Feat(mcp): add restart_app and tail_logs tools ([4112060](https://github.com/sislelabs/kuso/commit/41120606ed926be5255c12401e5f80da1185dcbe))
-- Feat(mcp): add list_apps, describe_app, troubleshoot_app ([1ce2a5d](https://github.com/sislelabs/kuso/commit/1ce2a5d435f8af00e9ad7fde5bf63f696d4bbf71))
-- Feat(mcp): scaffold kuso-mcp Go module ([06826b9](https://github.com/sislelabs/kuso/commit/06826b9f5d7dbb1f2431b214a3fc344b602153c9))
+- Feat: PATCH /api/projects, buildpacks+static runtimes, OAuth tests, backup, multi-tenancy ([350a8b5](https://github.com/sislelabs/kuso/commit/350a8b5ed2a3be0de30da4fef7e69e5a469665d0))
+- Feat: nixpacks build strategy + correct kaniko paths + helm finalizer name ([f0bf401](https://github.com/sislelabs/kuso/commit/f0bf401c8e7e7d742c8c56860eb2ba2416b17e66))
+- Feat(secrets): per-environment scoping with auto pod-roll on value changes ([6c594fa](https://github.com/sislelabs/kuso/commit/6c594fa31e32e3d3defbf0b2987ea2e616fc8ab0))
+- Feat: install.sh polish + kuso token CRUD + kuso logs ([b966219](https://github.com/sislelabs/kuso/commit/b966219304b00942ed41b20b4c8f033341b3f7bd))
+- Feat(cli,server): full e2e via CLI — project to running URL with secrets ([36c2621](https://github.com/sislelabs/kuso/commit/36c26213a9fe33d953439a748240de0e4aad4f67))
+- Feat(builds,ui): kuso build pipeline end-to-end (Phase A) ([e7791e8](https://github.com/sislelabs/kuso/commit/e7791e88140fe796109bd217494f2b13d6f669f2))
+- Feat: end-to-end install — Hetzner, ghcr images, hello-world deploy ([9524d3a](https://github.com/sislelabs/kuso/commit/9524d3a53f7a16b72b9d980b93c323948bab5193))
+- Feat(cli): add agent-friendly 'kuso get' command tree ([fb5f42c](https://github.com/sislelabs/kuso/commit/fb5f42c3f9fe4d03f93f967513cf105e39c02022))
+- Feat(mcp): add restart_app and tail_logs tools ([3f6a95d](https://github.com/sislelabs/kuso/commit/3f6a95d402299000e210243b42ae96aa7f438385))
+- Feat(mcp): add list_apps, describe_app, troubleshoot_app ([b08430d](https://github.com/sislelabs/kuso/commit/b08430dccb0c0b16c1da1f374ef04a959864f536))
+- Feat(mcp): scaffold kuso-mcp Go module ([3e10e7d](https://github.com/sislelabs/kuso/commit/3e10e7dc4e4e20d930a77e6742f02f61743c0df3))
 
 ### 🐛 Bug Fixes
-- Fix(oauth): drop HttpOnly on JWT cookie; seed kuso-github-app from install.sh ([2709c75](https://github.com/sislelabs/kuso/commit/2709c755aa6ceaf7c59294b9ced5729926af5932))
-- Fix: preview env survives PR sync + image gets promoted onto it ([cdb6c09](https://github.com/sislelabs/kuso/commit/cdb6c098d43bd4444510c5667fec14ae5ee6214d))
-- Fix: build poller status patch + CLI env list/set/unset response shape ([3559c2f](https://github.com/sislelabs/kuso/commit/3559c2f826f720c9775823bd469c20f37fcb963e))
-- Fix(db): cascade Audit + Token + group + GithubUserLink rows on user delete ([8088e6f](https://github.com/sislelabs/kuso/commit/8088e6f166a72a88864fa8fa39a230a3cfebf712))
-- Fix(secrets): race-free single-key upsert/remove ([dfa37c9](https://github.com/sislelabs/kuso/commit/dfa37c963938a45a820945be071bdf160a5f6551))
-- Fix(install.sh): create kuso namespace before applying registry ([954c0fe](https://github.com/sislelabs/kuso/commit/954c0fe8fc966ab53c1c18e04cd581c459356587))
-- Fix(server,deploy): GitHub App install callback + secret wiring ([5e4bfb3](https://github.com/sislelabs/kuso/commit/5e4bfb3a7d86f2d666a93067ba5ac41fe605f494))
-- Fix(addons,server): connection-secret naming + env merge-patch (Phase 7 smoke) ([375e06f](https://github.com/sislelabs/kuso/commit/375e06f717e5f3c72cd295236d0b1f84901432da))
-- Fix(server): three bugs in the first-boot config path ([8080e38](https://github.com/sislelabs/kuso/commit/8080e3833876338ddb7cbe078cb0c0b446e2bc98))
-- Fix(client): blank UI on first load — four bugs in one chain ([148293b](https://github.com/sislelabs/kuso/commit/148293b89709825b3e46e58d4c5d66a678ec81c4))
-- Fix: complete rebrand cleanup — kuso-dev -> sislelabs, add VERSION stubs ([e310103](https://github.com/sislelabs/kuso/commit/e31010385e05856fc53bcdbe8c1796da3d454c70))
+- Fix(oauth): drop HttpOnly on JWT cookie; seed kuso-github-app from install.sh ([9d2c4a2](https://github.com/sislelabs/kuso/commit/9d2c4a229d41b4a1e0f266762f2e742bc4d1abc4))
+- Fix: preview env survives PR sync + image gets promoted onto it ([f89eb33](https://github.com/sislelabs/kuso/commit/f89eb3311cd9d16d22be24bdc904ab279ab5e4da))
+- Fix: build poller status patch + CLI env list/set/unset response shape ([f6a8fe7](https://github.com/sislelabs/kuso/commit/f6a8fe761237c9e29faafa089ca1541d21d173df))
+- Fix(db): cascade Audit + Token + group + GithubUserLink rows on user delete ([44f7b59](https://github.com/sislelabs/kuso/commit/44f7b593ded3ce50ea2786c24b519c52136d5053))
+- Fix(secrets): race-free single-key upsert/remove ([e307c77](https://github.com/sislelabs/kuso/commit/e307c77b2df69b1ee212e363e46b49a1a000a664))
+- Fix(install.sh): create kuso namespace before applying registry ([73a24a5](https://github.com/sislelabs/kuso/commit/73a24a514b2e25276110e5c9b021e528cf323f1f))
+- Fix(server,deploy): GitHub App install callback + secret wiring ([b770094](https://github.com/sislelabs/kuso/commit/b770094bec9a8b776e2b2cb50e9c03111f4686b2))
+- Fix(addons,server): connection-secret naming + env merge-patch (Phase 7 smoke) ([f891ce4](https://github.com/sislelabs/kuso/commit/f891ce4af77e412e1b7668f47c6308533b163be8))
+- Fix(server): three bugs in the first-boot config path ([a9bdc99](https://github.com/sislelabs/kuso/commit/a9bdc998061697508a00ab2b689ff0e5c7ae2676))
+- Fix(client): blank UI on first load — four bugs in one chain ([82c4bd0](https://github.com/sislelabs/kuso/commit/82c4bd0dd043528beb197e907620c43c7ad02110))
+- Fix: complete rebrand cleanup — kuso-dev -> sislelabs, add VERSION stubs ([494c1f6](https://github.com/sislelabs/kuso/commit/494c1f65a71fd8531a82c4d202b2cf87a590fd7a))
 
 ### 👷 CI
-- Ci: add per-subproject GitHub Actions workflow ([76cdff3](https://github.com/sislelabs/kuso/commit/76cdff3d9bae4cc1b449b177b6190cd8eaff63ff))
+- Ci: add per-subproject GitHub Actions workflow ([0a801c2](https://github.com/sislelabs/kuso/commit/0a801c23a5a18fc6155af5fe1a88779eac69526d))
 
 ### 📝 Docs
-- Docs: workflow reference + live test plan for Go server cutover ([41c5eb2](https://github.com/sislelabs/kuso/commit/41c5eb2140d6a160dbcc144cf4c50d8cc9ef5fbb))
-- Docs: rewrite spec for NestJS → Go server port ([d574f4f](https://github.com/sislelabs/kuso/commit/d574f4f7aedd7eb6dd29322c4ebff54ed4c18742))
-- Docs: v0.2 design — projects, not pipelines (Phase 0) ([2dd5860](https://github.com/sislelabs/kuso/commit/2dd5860df48cb009901912368f6caf1f8023b7ed))
-- Docs: seed PRD, REBRAND notes, and .claude/skills ([4937a24](https://github.com/sislelabs/kuso/commit/4937a249b808717f1af7000acd4b476b30066b18))
+- Docs: workflow reference + live test plan for Go server cutover ([0e1c727](https://github.com/sislelabs/kuso/commit/0e1c7270c230cc5e02ca30a473030eb9ccae6575))
+- Docs: rewrite spec for NestJS → Go server port ([e0d139d](https://github.com/sislelabs/kuso/commit/e0d139d6dd1b0831cd78185f40801f12c4427046))
+- Docs: v0.2 design — projects, not pipelines (Phase 0) ([cc10142](https://github.com/sislelabs/kuso/commit/cc101423f1ccb77989f0ea0df249fef49b253c9b))
+- Docs: seed PRD, REBRAND notes, and .claude/skills ([94a2a18](https://github.com/sislelabs/kuso/commit/94a2a18fbafdabeae5cc6cd70364ed88704458cf))
 
 ### 🔨 Refactors
-- Refactor: purge v0.1 modules — apps/pipelines/deployments/repo/addons (Phase C) ([b939f06](https://github.com/sislelabs/kuso/commit/b939f06b131a935822241efe4de0b273da0ff5b9))
-- Refactor: rewrite all upstream asset refs to sislelabs/kuso-* paths ([89bf4c8](https://github.com/sislelabs/kuso/commit/89bf4c8843881958108d5ae821aeb33c9f9ffab1))
+- Refactor: purge v0.1 modules — apps/pipelines/deployments/repo/addons (Phase C) ([b96a9b3](https://github.com/sislelabs/kuso/commit/b96a9b32fbf79d4bf30f00a31e5abd6e33f79220))
+- Refactor: rewrite all upstream asset refs to sislelabs/kuso-* paths ([f552c51](https://github.com/sislelabs/kuso/commit/f552c51d5e44ee848cb2ee1069a52ce6c0a7bd8e))
 
 ### 🧪 Tests
-- Test(operator): add CRD dry-run smoke test on kind (3b) ([d55522a](https://github.com/sislelabs/kuso/commit/d55522ad1f3ef34e55ef106e833e045ca681a163))
-- Test(mcp): add stdio integration test suite (3a) ([6671f36](https://github.com/sislelabs/kuso/commit/6671f363ef39212b253c2ab069320b796f32d96f))
+- Test(operator): add CRD dry-run smoke test on kind (3b) ([07afaa0](https://github.com/sislelabs/kuso/commit/07afaa0f77518294f9c71b7a17d43550fdd9b5ab))
+- Test(mcp): add stdio integration test suite (3a) ([631de55](https://github.com/sislelabs/kuso/commit/631de556e937237ed1647d3e0608c4cedff9205a))
 
 ### 🧹 Chores
-- Chore: extend finalizer sweep to KusoBuild + bump server to v0.2.0-rc10 ([196ba3a](https://github.com/sislelabs/kuso/commit/196ba3aedd45060c610f5dff657203a12be6f81e))
-- Chore: close remaining gaps — finalizer sweep, runtime gate, dead CLI ([46e0906](https://github.com/sislelabs/kuso/commit/46e09064ee2388273665226094f0fa7786313591))
-- Chore(deploy): drop ghcr-pull secret — kuso-server-go is public on GHCR ([9a5bfd5](https://github.com/sislelabs/kuso/commit/9a5bfd5aecb62fe5f3e375b7bd7eb32b6007da3c))
-- Chore(deploy): repoint manifests at GHCR Go image + add ghcr-pull doc ([648bf33](https://github.com/sislelabs/kuso/commit/648bf338a1170182296ccc98a8c2d21000614332))
-- Chore: delete TS server, repoint helm chart + CI at server-go ([98db71e](https://github.com/sislelabs/kuso/commit/98db71ea3ce7eba016ca5f1754fb1c1cbb552bf6))
-- Chore: bootstrap kuso monorepo ([78dce62](https://github.com/sislelabs/kuso/commit/78dce62181a735bd7a2554b24c5faabaa19b2aa4))
+- Chore: extend finalizer sweep to KusoBuild + bump server to v0.2.0-rc10 ([6fa4946](https://github.com/sislelabs/kuso/commit/6fa494611466c2378a2091847bf9c12c027b3818))
+- Chore: close remaining gaps — finalizer sweep, runtime gate, dead CLI ([88505d4](https://github.com/sislelabs/kuso/commit/88505d4fd37d0d245451ad24248f200433ce1cb6))
+- Chore(deploy): drop ghcr-pull secret — kuso-server-go is public on GHCR ([b9fcfa9](https://github.com/sislelabs/kuso/commit/b9fcfa94d64c92a452ba7c0e71177790fdf546f0))
+- Chore(deploy): repoint manifests at GHCR Go image + add ghcr-pull doc ([0d06eb5](https://github.com/sislelabs/kuso/commit/0d06eb5d5479d3a14e7ed64f0c88181d8ca6055b))
+- Chore: delete TS server, repoint helm chart + CI at server-go ([92221cd](https://github.com/sislelabs/kuso/commit/92221cde30c0ed8a9c12386809b254f1c7fdb6ed))
+- Chore: bootstrap kuso monorepo ([0e7da66](https://github.com/sislelabs/kuso/commit/0e7da668102f7d76922077eb94e1a29ac7b8c617))
 
 <!-- generated by git-cliff -->
